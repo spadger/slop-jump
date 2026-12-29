@@ -124,6 +124,81 @@ export class LevelBuilder {
     return this;
   }
 
+  /**
+   * Classic Geometry Dash hold-to-climb ramp of single-tile ledges (width = 44px ≈ sprite width).
+   * Exact 120Hz physics spacing: each auto-jump while holding Space covers 220px (5 tiles)
+   * horizontally and climbs +44px (1 tile) vertically, so lining up the first jump and
+   * keeping Space held smoothly hops up every ledge to the top!
+   */
+  holdRamp(startBar: number, startBeat = 0, steps = 4): this {
+    const baseX = this.xAt(startBar, startBeat);
+    const stepSpacingPx = 5 * TILE; // 220px = exact hold-Space auto-jump horizontal step for +44px rise
+
+    for (let i = 0; i < steps; i++) {
+      const lx = baseX + i * stepSpacingPx;
+      const topY = (i + 1) * TILE;
+      // Step 0 anchors cleanly to the ground; higher steps are sleek 1-tile floating ledges
+      const h = i === 0 ? TILE : 22;
+      const y = topY - h;
+      this.obstacles.push({
+        id: this.nextId++,
+        type: 'block',
+        x: lx,
+        y,
+        w: TILE,
+        h,
+      });
+    }
+
+    // Continuous hazard spikes along the floor beneath the elevated ledges
+    if (steps >= 2) {
+      const spikeStartX = baseX + TILE;
+      const spikeEndX = baseX + (steps - 1) * stepSpacingPx + TILE;
+      for (let sx = spikeStartX; sx < spikeEndX; sx += TILE) {
+        this.obstacles.push({
+          id: this.nextId++,
+          type: 'spike',
+          x: sx,
+          y: 0,
+          w: TILE,
+          h: TILE,
+        });
+      }
+    }
+    return this;
+  }
+
+  /** Flat sequence of single-tile pillars spaced for continuous hold-Space hopping (245px apart) */
+  pillarHop(startBar: number, startBeat = 0, count = 3, tileY = 0): this {
+    const baseX = this.xAt(startBar, startBeat);
+    const spacingPx = 245; // exact flat auto-jump span while holding Space
+    for (let i = 0; i < count; i++) {
+      const px = baseX + i * spacingPx;
+      this.obstacles.push({
+        id: this.nextId++,
+        type: 'block',
+        x: px,
+        y: tileY * TILE,
+        w: TILE,
+        h: TILE,
+      });
+      // Spikes tucked between pillars
+      if (i < count - 1) {
+        for (let sx = px + TILE + 12; sx + TILE <= px + spacingPx - 12; sx += TILE) {
+          this.obstacles.push({
+            id: this.nextId++,
+            type: 'spike',
+            x: sx,
+            y: 0,
+            w: TILE,
+            h: TILE,
+          });
+        }
+      }
+    }
+    return this;
+  }
+
   /** Reusable ascending 3-step cyber staircase with generous 4-tile landing windows */
   staircase(startBar: number, startBeat = 0): this {
     this.block(startBar, startBeat, 4, 1, 0);

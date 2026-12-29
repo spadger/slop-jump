@@ -12,7 +12,7 @@ function buildLevel1(): LevelDefinition {
 
   // =========================================================================
   // 4 CHECKPOINTS — evenly spaced at Bars 13, 26, 39, 52 (~20%, 40%, 61%, 81%)
-  // Each checkpoint has clean flat runway before & after for fair respawns.
+  // Each checkpoint keeps a clean flat respawn buffer before & after.
   // =========================================================================
   b.checkpoint(0, 13, 'DATA HIGHWAY');
   b.checkpoint(1, 26, 'CYBER CORE');
@@ -21,137 +21,131 @@ function buildLevel1(): LevelDefinition {
 
   // =========================================================================
   // ZONE 1: BOOT SEQUENCE (Bars 0–13 | 0:00 – 0:24)
-  // Smooth rhythmic introduction: single spikes, clean blocks, gentle doubles.
+  // Crisp beat-synced opener, intro 3-ledge hold-ramp, dense rhythmic hops,
+  // and Zone 1 standalone 3-spike jump (no booster).
   // =========================================================================
-  // Bars 0–2: Clean opening runway so the player locks into the 128 BPM pulse
-  b.spikes(2, 2, 1);
-  b.spikes(3, 2, 1);
+  b.spikes(2, 0, 1);
+  b.spikes(2, 2.5, 1);
+  b.spikes(3, 1, 2);
+  b.spikes(3, 3.5, 1);
   b.spikes(4, 2, 2);
 
-  // Bar 5–6: First stepping blocks (generous 4-tile safe cyan tops!)
-  b.block(5, 1.5, 4, 1, 0);
-  b.block(5, 2.9, 4, 1, 1);
-  b.spikes(5, 2.9, 4, 0);
+  // Bar 5.5: First classic 1-tile hold-to-climb ledge ramp (3 ledges — line up & hold Space!)
+  b.holdRamp(5, 2, 3);
+  // Crisp post-ramp recovery hops into Zone 1 standalone 3-spike (no booster)
+  b.spikes(6, 3.8, 1);
+  b.spikes(7, 2.5, 2);
+  b.spikes(8, 1.5, 1);
+  b.spikes(9, 1, 3); // Zone 1 standalone 3-spike (no booster)
 
-  // Bar 7–9: Crisp beat-synced spikes including Zone 1 standalone 3-spike jump (no booster)
-  b.spikes(7, 3, 1);
-  b.spikes(8, 2, 1);
-  b.spikes(9, 0.5, 3);
-  b.spikes(9, 3.2, 1);
-
-  // Bar 10–11: Mini block hop into clean run-in to Checkpoint 1
-  b.block(10, 1.2, 4, 1, 0);
-  b.block(10, 2.6, 4, 1, 1);
-  b.spikes(10, 2.6, 4, 0);
-  // Bars 11.8–14.5: Safe approach & respawn landing zone around Checkpoint 1 (Bar 13)
+  // Bar 10–11.6: Quick stepping blocks + spike hop into Checkpoint 1 runway
+  b.block(10, 1, 4, 1, 0);
+  b.block(10, 2.4, 4, 1, 1);
+  b.spikes(10, 2.4, 4, 0);
+  b.spikes(11, 3.5, 1);
+  // Bars 12.1–14.0: Safe runway around Checkpoint 1 (Bar 13)
 
   // =========================================================================
   // ZONE 2: DATA HIGHWAY (Bars 13–26 | 0:24 – 0:49)
-  // Introduces jump pads, staircases, and elevated cyber highways.
+  // Skybridge launch, 4-ledge hold-ramp, tight pulse hops, and Zone 2 3-spike.
   // =========================================================================
-  b.spikes(14, 2, 1);
-  b.spikes(15, 1.5, 2);
+  b.spikes(14, 1, 1);
+  b.spikes(14, 3.2, 2);
+  b.spikes(15, 1.8, 1);
 
-  // Skybridge 1 (clean pad launch onto high runway)
-  b.skybridge(16, 1.5, 7);
-  b.spikes(18, 2.5, 1);
+  // Skybridge 1 (pad launch onto high runway) + brisk landing hops
+  b.skybridge(16, 0.5, 6);
+  b.spikes(17, 3.5, 2);
+  b.spikes(18, 2, 1);
 
-  // Ascending staircase
-  b.staircase(19, 0.5);
-  b.spikes(21, 0.5, 2);
+  // Bar 19.2: 4-ledge single-tile hold-to-climb ramp!
+  b.holdRamp(19, 1, 4);
 
-  // Alternating platform pulse (generous 4-tile landings)
-  b.block(21, 3, 4, 1, 0);
-  b.block(22, 0.4, 4, 1, 1);
-  b.spikes(22, 0.4, 4, 0);
-  b.block(22, 1.8, 4, 1, 2);
-  b.spikes(22, 1.8, 4, 0);
+  // Bar 21.3–23.5: Tight post-ramp rhythm + stepping platform into Zone 2 3-spike
+  b.spikes(21, 1.5, 1);
+  b.spikes(22, 0, 2);
+  b.block(22, 2.2, 4, 1, 0);
+  b.spikes(23, 1.8, 1);
 
   // Zone 2 standalone 3-spike jump (no booster) before CP2
-  b.spikes(24, 2, 3);
-  // Bars 25–27.5: Safe runway around Checkpoint 2 (Bar 26)
+  b.spikes(24, 1.5, 3);
+  // Bars 25.0–27.0: Safe runway around Checkpoint 2 (Bar 26)
 
   // =========================================================================
   // ZONE 3: CYBER CORE (Bars 26–39 | 0:49 – 1:13)
-  // Introduces Mid-Air Jump Orbs & Spinning Sawblades.
+  // Saws, orb gap, 4-ledge hold-ramp, pad highway, and Zone 3 3-spike.
   // =========================================================================
-  b.spikes(27, 2, 1);
-  b.saw(28, 1.5, 0);
-  b.spikes(29, 1, 2);
+  b.spikes(27, 1, 2);
+  b.saw(27, 3.5, 0);
+  b.spikes(28, 2, 2);
+  b.saw(29, 0.5, 0);
 
-  // First Mid-Air Jump Orb gap
-  b.orbGap(30, 0.5);
+  // Mid-Air Jump Orb gap
+  b.orbGap(29, 3);
 
-  // Low/High sawblade weave (jump over floor saw, run safely under high saw)
-  b.saw(32, 0.5, 0);
-  b.saw(32, 3, 3.6);
-  b.spikes(33, 1.5, 2);
+  // Low/High sawblade weave (jump over floor saw, run under overhead saw)
+  b.saw(31, 3, 0);
+  b.saw(32, 1.2, 3.6);
+  b.spikes(32, 2, 2);
 
-  // Pad into elevated platform (exact parabolic arc landing)
-  b.pad(34, 1, 0);
-  b.spikes(34, 1, 4, 0, 1.2);
-  b.block(34, 1.85, 5, 1, 3);
-  b.spikes(35, 3.5, 1);
+  // Bar 33.4: 4-ledge single-tile hold-to-climb ramp!
+  b.holdRamp(33, 1.5, 4);
 
-  // Sawblade rhythm + Zone 3 standalone 3-spike jump (no booster) before CP3
-  b.saw(36, 2, 0);
-  b.spikes(37, 1.5, 3);
-  // Bars 38–40.5: Safe runway around Checkpoint 3 (Bar 39)
+  // Brisk saw & spike sequence into Zone 3 standalone 3-spike jump (no booster) before CP3
+  b.spikes(35, 2, 2);
+  b.saw(36, 0.8, 0);
+  b.spikes(36, 3.2, 1);
+  b.spikes(37, 2, 3); // Zone 3 standalone 3-spike (no booster)
+  // Bars 38.2–40.0: Safe runway around Checkpoint 3 (Bar 39)
 
   // =========================================================================
   // ZONE 4: OVERCLOCK GRID (Bars 39–52 | 1:13 – 1:38)
-  // Energetic syncopated combinations: staircases, pads, orbs, and high runs.
+  // High-density syncopation, dramatic 5-ledge hold-ramp, pad skybridge,
+  // orb combo, and Zone 4 standalone 3-spike.
   // =========================================================================
-  b.spikes(40, 2, 2);
-  b.spikes(41, 0.5, 1);
-  b.spikes(41, 2.5, 2);
+  b.spikes(40, 1, 2);
+  b.spikes(40, 3.2, 1);
+  b.saw(41, 1.5, 0);
 
-  // Staircase into elevated Pad launch onto a high skybridge
-  b.block(42, 0.8, 4, 1, 0);
-  b.block(42, 2.2, 4, 1, 1);
-  b.pad(42, 2.2, 2, 3); // Sits directly on top of the 4th tile of the y=1 block
-  b.spikes(42, 2.2, 5, 0);
-  b.block(42, 3.1, 6, 1, 4, 3);
-  b.ceilingSpike(43, 0.4, 2, 7.6);
+  // Bar 42.2: Dramatic 5-ledge hold-to-climb ramp! (line up & hold Space all the way up!)
+  b.holdRamp(42, 1, 5);
 
   // Fast cyber-hop corridor with Zone 4 standalone 3-spike jump (no booster)
-  b.saw(45, 2.5, 0);
-  b.spikes(46, 1.5, 3);
-  b.saw(47, 0.5, 0);
+  b.saw(44, 3.2, 0);
+  b.spikes(45, 2.2, 2);
+  b.spikes(46, 2, 3); // Zone 4 standalone 3-spike (no booster)
+  b.saw(47, 1.2, 0);
 
-  // Orb gap combo
-  b.orbGap(47, 3);
-  b.spikes(49, 2.5, 2);
-
-  // Final Overclock staircase into CP4
-  b.block(50, 0.8, 4, 1, 0);
-  b.block(50, 2.2, 4, 1, 1);
-  b.spikes(50, 2.2, 4, 0);
-  // Bars 51.3–53.5: Safe runway around Checkpoint 4 (Bar 52)
+  // Orb gap combo right into elevated stepping blocks before CP4
+  b.orbGap(48, 0);
+  b.spikes(49, 3.2, 2);
+  b.block(50, 1.2, 4, 1, 0);
+  b.block(50, 2.6, 4, 1, 1);
+  b.spikes(50, 2.6, 4, 0);
+  // Bars 51.4–53.0: Safe runway around Checkpoint 4 (Bar 52)
 
   // =========================================================================
   // ZONE 5: FIREWALL FINALE (Bars 52–64 | 1:38 – 2:00)
-  // Full-throttle finale combining every mechanic into the Finish Portal.
+  // Full-throttle finale: dense saws/spikes, 4-ledge ramp, skybridge,
+  // orb gap, Zone 5 standalone 3-spike, and final pad flourish!
   // =========================================================================
-  b.spikes(53, 2, 2);
-  b.saw(54, 1, 0);
-  b.spikes(54, 3, 2);
+  b.spikes(53, 1, 2);
+  b.saw(53, 3.2, 0);
+  b.spikes(54, 1.5, 2);
 
-  // High-speed Skybridge with sawblade underneath
-  b.skybridge(55, 2, 6);
-  b.saw(56, 2.5, 0);
+  // Bar 55.0: High-adrenaline 4-ledge hold-to-climb ramp!
+  b.holdRamp(55, 0.2, 4);
 
-  // Drop into Orb Gap
-  b.orbGap(57, 2.5);
-
-  // Rhythmic crescendo with Zone 5 standalone 3-spike jump (no booster)
-  b.spikes(59, 2.5, 3);
-  b.saw(60, 1.5, 0);
-  b.spikes(61, 0.5, 2);
+  // Quick saw hop into Orb Gap + dense rhythmic crescendo
+  b.saw(57, 0.6, 0);
+  b.orbGap(57, 3);
+  b.saw(59, 2.4, 0);
+  b.spikes(60, 1.2, 3); // Zone 5 standalone 3-spike (no booster)
+  b.spikes(61, 0.2, 2);
 
   // Final heroic jump pad flourish right before the Finish Portal
-  b.pad(61, 3, 0);
-  b.spikes(61, 3, 4, 0, 1.3);
+  b.pad(61, 2.8, 0);
+  b.spikes(61, 2.8, 4, 0, 1.3);
   // Bars 62.6–64: Clean victory glide straight into the glowing Finish Portal!
 
   const { obstacles, checkpoints } = b.build();
