@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>PULSE VECTOR — Cyber Rhythm Runner</title>
+    <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+    <link
+      href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@700,800&f[]=satoshi@400,500,700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app" class="game-shell">
+      <canvas id="game-canvas" class="game-canvas" aria-label="Pulse Vector game canvas"></canvas>
+
+      <!-- Top Gameplay HUD -->
+      <header id="hud" class="hud hidden" aria-label="Game status">
+        <div class="hud-top-row">
+          <div class="hud-left">
+            <button id="hud-menu-btn" class="hud-icon-btn" type="button" aria-label="Pause or return to menu" title="Pause (Esc)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+                <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+              </svg>
+            </button>
+            <div class="hud-level-meta">
+              <span id="hud-level-name" class="hud-level-name">01 // NEON CIRCUIT</span>
+              <span id="hud-zone-name" class="hud-zone-name">BOOT SEQUENCE</span>
+            </div>
+          </div>
+
+          <div class="hud-progress-wrap" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="hud-progress-track">
+              <div id="hud-progress-fill" class="hud-progress-fill"></div>
+              <div id="hud-checkpoint-markers" class="hud-checkpoint-markers"></div>
+            </div>
+            <div class="hud-progress-readout">
+              <span id="hud-progress-pct" class="hud-nums">0%</span>
+              <span class="hud-sep">·</span>
+              <span id="hud-timer" class="hud-nums">0:00 / 2:00</span>
+            </div>
+          </div>
+
+          <div class="hud-right">
+            <div class="hud-lives" id="hud-lives" aria-label="Lives remaining"></div>
+            <button id="hud-mute-btn" class="hud-icon-btn" type="button" aria-label="Mute audio" title="Mute / Unmute (M)">
+              <span id="hud-mute-icon" aria-hidden="true"></span>
+              <span class="hud-key-hint">M</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Mid-screen transient status toast (checkpoint reached / respawn / full reset) -->
+      <div id="status-toast" class="status-toast hidden" role="status" aria-live="polite">
+        <span id="status-toast-title" class="status-toast-title"></span>
+        <span id="status-toast-sub" class="status-toast-sub"></span>
+      </div>
+
+      <!-- Welcome Screen Overlay -->
+      <section id="welcome-screen" class="overlay-screen" aria-label="Welcome screen">
+        <img
+          src="./assets/title-hero.png"
+          alt=""
+          class="overlay-backdrop-img"
+          aria-hidden="true"
+        />
+        <div class="overlay-vignette" aria-hidden="true"></div>
+
+        <div class="welcome-container">
+          <div class="welcome-header">
+            <div class="welcome-top-bar">
+              <span class="cyber-badge">CYBER RHYTHM RUNNER</span>
+              <button id="welcome-mute-btn" class="mute-pill-btn" type="button" aria-pressed="false">
+                <span id="welcome-mute-icon" class="mute-pill-icon" aria-hidden="true"></span>
+                <span id="welcome-mute-label">AUDIO: ON</span>
+                <kbd class="kbd-chip">M</kbd>
+              </button>
+            </div>
+            <h1 class="game-title">PULSE VECTOR</h1>
+            <p class="game-subtitle">
+              Sync your jumps to the 128 BPM cyber pulse. Clear 4 holographic checkpoints with 4 lives — lose your last life and the grid resets to zero with all 4 lives restored.
+            </p>
+          </div>
+
+          <div class="welcome-body">
+            <div class="level-panel game-panel">
+              <div class="panel-header-row">
+                <h2 class="panel-title">SELECT LEVEL</h2>
+                <span id="progress-summary" class="panel-meta hud-nums">0 / 1 COMPLETED</span>
+              </div>
+              <div id="level-list" class="level-list" role="list"></div>
+            </div>
+
+            <aside class="info-panel game-panel">
+              <h2 class="panel-title">CONTROLS &amp; RULES</h2>
+              <ul class="rules-list">
+                <li>
+                  <span class="rule-key"><kbd class="kbd-chip">SPACE</kbd> / <kbd class="kbd-chip">CLICK</kbd></span>
+                  <span class="rule-desc">Jump (hold to auto-jump on landing)</span>
+                </li>
+                <li>
+                  <span class="rule-key"><kbd class="kbd-chip">M</kbd></span>
+                  <span class="rule-desc">Mute or unmute music &amp; effects</span>
+                </li>
+                <li>
+                  <span class="rule-key"><kbd class="kbd-chip">ESC</kbd></span>
+                  <span class="rule-desc">Pause run or return to menu</span>
+                </li>
+                <li>
+                  <span class="rule-key rule-accent">4 CHECKPOINTS</span>
+                  <span class="rule-desc">Hit an obstacle to rewind to your last passed checkpoint</span>
+                </li>
+                <li>
+                  <span class="rule-key rule-danger">4 LIVES</span>
+                  <span class="rule-desc">Run out of lives to restart from 0% with 4 fresh lives</span>
+                </li>
+              </ul>
+
+              <div class="welcome-cta-wrap">
+                <button id="play-btn" class="primary-cta-btn" type="button">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <polygon points="6,4 20,12 6,20"></polygon>
+                  </svg>
+                  <span id="play-btn-label">LAUNCH LEVEL 01</span>
+                </button>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="pause-screen" class="overlay-screen modal-overlay hidden" aria-label="Game paused">
+        <div class="modal-card game-panel">
+          <span class="cyber-badge">SYSTEM PAUSED</span>
+          <h2 class="modal-title" id="pause-level-title">01 // NEON CIRCUIT</h2>
+          <p class="modal-meta hud-nums" id="pause-stats">Progress: 0% · Lives: 4 / 4</p>
+          <div class="modal-actions">
+            <button id="resume-btn" class="primary-cta-btn" type="button">RESUME RUN</button>
+            <button id="restart-btn" class="secondary-btn" type="button">RESTART LEVEL</button>
+            <button id="pause-mute-btn" class="secondary-btn" type="button">AUDIO: ON (M)</button>
+            <button id="pause-menu-btn" class="ghost-btn" type="button">WELCOME SCREEN</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Level Complete / Victory Overlay -->
+      <section id="victory-screen" class="overlay-screen hidden" aria-label="Level complete">
+        <img
+          src="./assets/victory-hero.png"
+          alt=""
+          class="overlay-backdrop-img"
+          aria-hidden="true"
+        />
+        <div class="overlay-vignette victory-vignette" aria-hidden="true"></div>
+        <div class="modal-card victory-card game-panel">
+          <span class="cyber-badge badge-emerald">CIRCUIT CLEARED</span>
+          <h2 class="modal-title victory-title" id="victory-level-title">01 // NEON CIRCUIT</h2>
+          <p class="victory-sub">Progress saved to browser storage.</p>
+          <div class="victory-stats-grid">
+            <div class="stat-box">
+              <span class="stat-label">LIVES LEFT</span>
+              <span class="stat-value hud-nums" id="victory-lives">4 / 4</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">CHECKPOINTS</span>
+              <span class="stat-value hud-nums">4 / 4</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">RUN TIME</span>
+              <span class="stat-value hud-nums" id="victory-time">2:00</span>
+            </div>
+          </div>
+          <div class="modal-actions victory-actions">
+            <button id="victory-next-btn" class="primary-cta-btn hidden" type="button">NEXT LEVEL</button>
+            <button id="victory-replay-btn" class="primary-cta-btn" type="button">REPLAY LEVEL</button>
+            <button id="victory-menu-btn" class="secondary-btn" type="button">WELCOME SCREEN</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

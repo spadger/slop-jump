@@ -1,0 +1,49 @@
+import type { LevelDefinition, SaveData } from '../types';
+import { LEVEL_1 } from './level1';
+
+/**
+ * Multi-level registry.
+ * Add future LevelDefinition objects here and the welcome screen,
+ * unlock progression, and browser save system will support them automatically.
+ */
+export const LEVELS: LevelDefinition[] = [LEVEL_1];
+
+export function getLevelById(id: string): LevelDefinition {
+  return LEVELS.find((lvl) => lvl.id === id) ?? LEVELS[0];
+}
+
+export function getNextLevel(currentId: string): LevelDefinition | null {
+  const idx = LEVELS.findIndex((lvl) => lvl.id === currentId);
+  if (idx < 0 || idx + 1 >= LEVELS.length) return null;
+  return LEVELS[idx + 1];
+}
+
+/**
+ * Determines which levels are selectable on the welcome screen:
+ * any level the player has already completed, plus the current (next uncompleted) level.
+ */
+export function getLevelAvailability(
+  level: LevelDefinition,
+  save: SaveData,
+): 'completed' | 'current' | 'locked' {
+  const completedSet = new Set(save.completedLevels);
+  if (completedSet.has(level.id)) {
+    return 'completed';
+  }
+
+  // The current level is the first uncompleted level in order
+  const firstUncompleted = LEVELS.find((l) => !completedSet.has(l.id));
+  if (firstUncompleted && firstUncompleted.id === level.id) {
+    return 'current';
+  }
+
+  return 'locked';
+}
+
+export function getDefaultSelectedLevelId(save: SaveData): string {
+  const completedSet = new Set(save.completedLevels);
+  const firstUncompleted = LEVELS.find((l) => !completedSet.has(l.id));
+  if (firstUncompleted) return firstUncompleted.id;
+  // All defined levels completed — select the saved current or last level
+  return getLevelById(save.currentLevelId).id;
+}

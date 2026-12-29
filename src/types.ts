@@ -1,0 +1,88 @@
+export type GameScreen = 'welcome' | 'playing' | 'paused' | 'respawning' | 'victory';
+
+export type ObstacleType = 'spike' | 'block' | 'pad' | 'orb' | 'saw' | 'ceiling_spike';
+
+export interface Obstacle {
+  id: number;
+  type: ObstacleType;
+  /** World X left edge in pixels (start of level = 0, increases right) */
+  x: number;
+  /** World Y bottom edge in pixels above ground surface (ground = 0, increases up) */
+  y: number;
+  w: number;
+  h: number;
+  /** Runtime flag for pads/orbs so each trigger fires once per pass */
+  triggered?: boolean;
+}
+
+export interface Checkpoint {
+  index: number;
+  /** World X position in pixels */
+  x: number;
+  label: string;
+  zoneName: string;
+  activated: boolean;
+}
+
+export interface ZoneTheme {
+  startX: number;
+  name: string;
+  skyTop: string;
+  skyBottom: string;
+  horizonGlow: string;
+  gridColor: string;
+  accent: string;
+  accentSecondary: string;
+}
+
+export interface LevelDefinition {
+  id: string;
+  number: number;
+  name: string;
+  subtitle: string;
+  difficulty: string;
+  bpm: number;
+  /** Horizontal scroll speed in px/sec */
+  speed: number;
+  /** Total level duration in seconds (~120s) */
+  durationSeconds: number;
+  /** Total level length in pixels (speed * durationSeconds) */
+  lengthPx: number;
+  maxLives: number;
+  checkpoints: Checkpoint[];
+  zones: ZoneTheme[];
+  obstacles: Obstacle[];
+}
+
+export interface TrailPoint {
+  x: number;
+  y: number;
+  alpha: number;
+}
+
+export interface PlayerState {
+  x: number;
+  /** Height of player's bottom edge above ground (0 = on floor) */
+  y: number;
+  /** Vertical velocity in px/sec (positive = moving upward) */
+  vy: number;
+  size: number;
+  /** Clockwise rotation in radians */
+  rotation: number;
+  grounded: boolean;
+  alive: boolean;
+  coyoteTimer: number;
+  jumpBufferTimer: number;
+  squash: number;
+  respawnFlash: number;
+  trail: TrailPoint[];
+}
+
+export interface SaveData {
+  completedLevels: string[];
+  currentLevelId: string;
+  bestProgress: Record<string, number>;
+  bestLivesLeft: Record<string, number>;
+  attempts: Record<string, number>;
+  muted: boolean;
+}

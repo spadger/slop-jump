@@ -1,0 +1,1154 @@
+import { CyberAudioEngine } from './audio';
+import {
+  LEVELS,
+  getDefaultSelectedLevelId,
+  getLevelAvailability,
+  getLevelById,
+  getNextLevel,
+} from './levels';
+import { ParticlePool } from './particles';
+import { GameRenderer } from './renderer';
+import { loadSaveData, persistSaveData } from './storage';
+import type {
+  GameScreen,
+  LevelDefinition,
+  Obstacle,
+  PlayerState,
+  SaveData,
+  ZoneTheme,
+} from './types';
+
+// Physics constants (world units: px, y = 0 is ground top surface, +y is upward)
+const FIXED_DT = 1 / 120;
+const GRAVITY = 2850;
+const JUMP_VY = 820;
+const PAD_VY = 1080;
+const ORB_VY = 840;
+const PLAYER_SIZE = 40;
+const COYOTE_TIME = 0.065;
+const JUMP_BUFFER_TIME = 0.095;
+const ROTATION_SPEED = (Math.PI / 2) / 0.285; // ~180 deg per full flat jump
+
+const SVG_SOUND_ON =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
+
+const SVG_SOUND_OFF =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>';
+
+function formatTime(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+export class PulseVectorGame {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly renderer: GameRenderer;
+  private readonly audio: CyberAudioEngine;
+  private readonly particles = new ParticlePool(340);
+  private readonly ac = new AbortController();
+
+  private save: SaveData;
+  private selectedLevelId: string;
+  private level: LevelDefinition;
+  private screen: GameScreen = 'welcome';
+
+  private player: PlayerState;
+  private lives = 4;
+  private activeCheckpointIndex = -1;
+  private respawnTimer = 0;
+  private pendingFullReset = false;
+
+  private cameraX = 0;
+  private cameraYOffset = 0;
+  private shakeTimer = 0;
+  private shakeIntensity = 0;
+  private elapsedTime = 0;
+  private trailTimer = 0;
+
+  // Input state
+  private jumpHeld = false;
+  private jumpJustPressed = false;
+  private orbConsumedOnPress = false;
+
+  // Loop & FPS tracking
+  private rafId: number | null = null;
+  private lastRafTime = 0;
+  private accumulator = 0;
+  private fpsFrames = 0;
+  private fpsLastSample = performance.now();
+  private fps = 60;
+  private frameTimeMs = 16.7;
+
+  // Status toast
+  private toastTimer = 0;
+  private currentToastTitle = '';
+  private currentToastSub = '';
+
+  // DOM References
+  private readonly hudEl: HTMLElement;
+  private readonly hudLevelNameEl: HTMLElement;
+  private readonly hudZoneNameEl: HTMLElement;
+  private readonly hudProgressWrapEl: HTMLElement;
+  private readonly hudProgressFillEl: HTMLElement;
+  private readonly hudCheckpointMarkersEl: HTMLElement;
+  private readonly hudProgressPctEl: HTMLElement;
+  private readonly hudTimerEl: HTMLElement;
+  private readonly hudLivesEl: HTMLElement;
+  private readonly hudMuteBtn: HTMLButtonElement;
+  private readonly hudMuteIconEl: HTMLElement;
+  private readonly hudMenuBtn: HTMLButtonElement;
+
+  private readonly toastEl: HTMLElement;
+  private readonly toastTitleEl: HTMLElement;
+  private readonly toastSubEl: HTMLElement;
+
+  private readonly welcomeScreenEl: HTMLElement;
+  private readonly welcomeMuteBtn: HTMLButtonElement;
+  private readonly welcomeMuteIconEl: HTMLElement;
+  private readonly welcomeMuteLabelEl: HTMLElement;
+  private readonly levelListEl: HTMLElement;
+  private readonly progressSummaryEl: HTMLElement;
+  private readonly playBtn: HTMLButtonElement;
+  private readonly playBtnLabelEl: HTMLElement;
+
+  private readonly pauseScreenEl: HTMLElement;
+  private readonly pauseLevelTitleEl: HTMLElement;
+  private readonly pauseStatsEl: HTMLElement;
+  private readonly resumeBtn: HTMLButtonElement;
+  private readonly restartBtn: HTMLButtonElement;
+  private readonly pauseMuteBtn: HTMLButtonElement;
+  private readonly pauseMenuBtn: HTMLButtonElement;
+
+  private readonly victoryScreenEl: HTMLElement;
+  private readonly victoryLevelTitleEl: HTMLElement;
+  private readonly victoryLivesEl: HTMLElement;
+  private readonly victoryTimeEl: HTMLElement;
+  private readonly victoryNextBtn: HTMLButtonElement;
+  private readonly victoryReplayBtn: HTMLButtonElement;
+  private readonly victoryMenuBtn: HTMLButtonElement;
+
+  constructor() {
+    this.canvas = this.getEl<HTMLCanvasElement>('game-canvas');
+    this.renderer = new GameRenderer(this.canvas);
+
+    this.hudEl = this.getEl('hud');
+    this.hudLevelNameEl = this.getEl('hud-level-name');
+    this.hudZoneNameEl = this.getEl('hud-zone-name');
+    this.hudProgressWrapEl = this.hudEl.querySelector('.hud-progress-wrap') as HTMLElement;
+    this.hudProgressFillEl = this.getEl('hud-progress-fill');
+    this.hudCheckpointMarkersEl = this.getEl('hud-checkpoint-markers');
+    this.hudProgressPctEl = this.getEl('hud-progress-pct');
+    this.hudTimerEl = this.getEl('hud-timer');
+    this.hudLivesEl = this.getEl('hud-lives');
+    this.hudMuteBtn = this.getEl<HTMLButtonElement>('hud-mute-btn');
+    this.hudMuteIconEl = this.getEl('hud-mute-icon');
+    this.hudMenuBtn = this.getEl<HTMLButtonElement>('hud-menu-btn');
+
+    this.toastEl = this.getEl('status-toast');
+    this.toastTitleEl = this.getEl('status-toast-title');
+    this.toastSubEl = this.getEl('status-toast-sub');
+
+    this.welcomeScreenEl = this.getEl('welcome-screen');
+    this.welcomeMuteBtn = this.getEl<HTMLButtonElement>('welcome-mute-btn');
+    this.welcomeMuteIconEl = this.getEl('welcome-mute-icon');
+    this.welcomeMuteLabelEl = this.getEl('welcome-mute-label');
+    this.levelListEl = this.getEl('level-list');
+    this.progressSummaryEl = this.getEl('progress-summary');
+    this.playBtn = this.getEl<HTMLButtonElement>('play-btn');
+    this.playBtnLabelEl = this.getEl('play-btn-label');
+
+    this.pauseScreenEl = this.getEl('pause-screen');
+    this.pauseLevelTitleEl = this.getEl('pause-level-title');
+    this.pauseStatsEl = this.getEl('pause-stats');
+    this.resumeBtn = this.getEl<HTMLButtonElement>('resume-btn');
+    this.restartBtn = this.getEl<HTMLButtonElement>('restart-btn');
+    this.pauseMuteBtn = this.getEl<HTMLButtonElement>('pause-mute-btn');
+    this.pauseMenuBtn = this.getEl<HTMLButtonElement>('pause-menu-btn');
+
+    this.victoryScreenEl = this.getEl('victory-screen');
+    this.victoryLevelTitleEl = this.getEl('victory-level-title');
+    this.victoryLivesEl = this.getEl('victory-lives');
+    this.victoryTimeEl = this.getEl('victory-time');
+    this.victoryNextBtn = this.getEl<HTMLButtonElement>('victory-next-btn');
+    this.victoryReplayBtn = this.getEl<HTMLButtonElement>('victory-replay-btn');
+    this.victoryMenuBtn = this.getEl<HTMLButtonElement>('victory-menu-btn');
+
+    // Load saved progress from browser localStorage (or safe in-memory fallback)
+    this.save = loadSaveData(
+      LEVELS[0].id,
+      LEVELS.map((l) => l.id),
+    );
+    this.selectedLevelId = getDefaultSelectedLevelId(this.save);
+    this.level = this.cloneLevel(getLevelById(this.selectedLevelId));
+    this.player = this.createFreshPlayer(0);
+
+    this.audio = new CyberAudioEngine(this.save.muted);
+    this.audio.onMuteChange((muted) => {
+      this.save.muted = muted;
+      persistSaveData(this.save);
+      this.syncMuteUI();
+    });
+
+    this.bindEvents();
+    this.syncMuteUI();
+    this.renderWelcomeScreen();
+    this.installTestHooks();
+    this.startLoop();
+  }
+
+  private getEl<T extends HTMLElement = HTMLElement>(id: string): T {
+    const el = document.getElementById(id);
+    if (!el) throw new Error(`Missing required DOM element #${id}`);
+    return el as T;
+  }
+
+  private cloneLevel(def: LevelDefinition): LevelDefinition {
+    return {
+      ...def,
+      checkpoints: def.checkpoints.map((c) => ({ ...c, activated: false })),
+      zones: def.zones.map((z) => ({ ...z })),
+      obstacles: def.obstacles.map((o) => ({ ...o, triggered: false })),
+    };
+  }
+
+  private createFreshPlayer(spawnX: number): PlayerState {
+    return {
+      x: spawnX,
+      y: 0,
+      vy: 0,
+      size: PLAYER_SIZE,
+      rotation: 0,
+      grounded: true,
+      alive: true,
+      coyoteTimer: 0,
+      jumpBufferTimer: 0,
+      squash: 0,
+      respawnFlash: 0,
+      trail: [],
+    };
+  }
+
+  private bindEvents(): void {
+    const sig = { signal: this.ac.signal };
+
+    window.addEventListener('resize', () => this.renderer.resize(), sig);
+
+    // Keyboard controls
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.code === 'KeyM') {
+          e.preventDefault();
+          this.audio.toggleMute();
+          if (this.screen === 'playing') {
+            this.showToast(
+              this.audio.isMuted ? 'AUDIO MUTED' : 'AUDIO UNMUTED',
+              'Press M at any time to toggle',
+              'info',
+              1.1,
+            );
+          }
+          return;
+        }
+
+        if (e.code === 'KeyF') {
+          e.preventDefault();
+          this.toggleFullscreen();
+          return;
+        }
+
+        if (e.code === 'Escape' || e.code === 'KeyP') {
+          if (this.screen === 'playing') {
+            e.preventDefault();
+            this.pauseGame();
+          } else if (this.screen === 'paused') {
+            e.preventDefault();
+            this.resumeGame();
+          }
+          return;
+        }
+
+        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+          if (this.screen === 'playing' || this.screen === 'respawning') {
+            e.preventDefault();
+            if (!e.repeat) {
+              this.jumpJustPressed = true;
+              this.orbConsumedOnPress = false;
+              this.player.jumpBufferTimer = JUMP_BUFFER_TIME;
+            }
+            this.jumpHeld = true;
+          }
+        }
+      },
+      sig,
+    );
+
+    window.addEventListener(
+      'keyup',
+      (e) => {
+        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+          this.jumpHeld = false;
+          this.orbConsumedOnPress = false;
+        }
+      },
+      sig,
+    );
+
+    // Pointer / Touch jump on canvas
+    this.canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (this.screen !== 'playing' && this.screen !== 'respawning') return;
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        this.audio.unlock();
+        this.jumpJustPressed = true;
+        this.orbConsumedOnPress = false;
+        this.player.jumpBufferTimer = JUMP_BUFFER_TIME;
+        this.jumpHeld = true;
+      },
+      sig,
+    );
+
+    window.addEventListener(
+      'pointerup',
+      () => {
+        this.jumpHeld = false;
+        this.orbConsumedOnPress = false;
+      },
+      sig,
+    );
+
+    window.addEventListener(
+      'blur',
+      () => {
+        this.jumpHeld = false;
+      },
+      sig,
+    );
+
+    // Welcome screen buttons
+    this.welcomeMuteBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.toggleMute();
+    }, sig);
+
+    this.playBtn.addEventListener('click', () => {
+      this.startLevel(this.selectedLevelId);
+    }, sig);
+
+    // HUD buttons
+    this.hudMuteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.unlock();
+      this.audio.toggleMute();
+    }, sig);
+
+    this.hudMenuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.screen === 'playing' || this.screen === 'respawning') {
+        this.pauseGame();
+      }
+    }, sig);
+
+    // Pause screen buttons
+    this.resumeBtn.addEventListener('click', () => this.resumeGame(), sig);
+    this.restartBtn.addEventListener('click', () => this.startLevel(this.level.id), sig);
+    this.pauseMuteBtn.addEventListener('click', () => this.audio.toggleMute(), sig);
+    this.pauseMenuBtn.addEventListener('click', () => this.returnToWelcome(), sig);
+
+    // Victory screen buttons
+    this.victoryNextBtn.addEventListener('click', () => {
+      const next = getNextLevel(this.level.id);
+      if (next) {
+        this.selectedLevelId = next.id;
+        this.startLevel(next.id);
+      }
+    }, sig);
+    this.victoryReplayBtn.addEventListener('click', () => this.startLevel(this.level.id), sig);
+    this.victoryMenuBtn.addEventListener('click', () => this.returnToWelcome(), sig);
+  }
+
+  private toggleFullscreen(): void {
+    try {
+      if (!document.fullscreenElement) {
+        void document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        void document.exitFullscreen?.().catch(() => {});
+      }
+    } catch {
+      // Blocked in sandboxed iframe — safe no-op
+    }
+  }
+
+  private syncMuteUI(): void {
+    const muted = this.audio.isMuted;
+    const icon = muted ? SVG_SOUND_OFF : SVG_SOUND_ON;
+
+    this.welcomeMuteIconEl.innerHTML = icon;
+    this.welcomeMuteLabelEl.textContent = muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
+    this.welcomeMuteBtn.classList.toggle('muted', muted);
+    this.welcomeMuteBtn.setAttribute('aria-pressed', String(muted));
+
+    this.hudMuteIconEl.innerHTML = icon;
+    this.hudMuteBtn.classList.toggle('muted', muted);
+    this.hudMuteBtn.setAttribute('aria-label', muted ? 'Unmute audio (M)' : 'Mute audio (M)');
+
+    this.pauseMuteBtn.textContent = muted ? 'AUDIO: MUTED (M)' : 'AUDIO: ON (M)';
+  }
+
+  private renderWelcomeScreen(): void {
+    const completedCount = this.save.completedLevels.length;
+    this.progressSummaryEl.textContent = `${completedCount} / ${LEVELS.length} COMPLETED`;
+
+    // Ensure selectedLevelId is valid & unlocked
+    const selLevel = getLevelById(this.selectedLevelId);
+    if (getLevelAvailability(selLevel, this.save) === 'locked') {
+      this.selectedLevelId = getDefaultSelectedLevelId(this.save);
+    }
+
+    this.levelListEl.innerHTML = '';
+    for (const lvl of LEVELS) {
+      const availability = getLevelAvailability(lvl, this.save);
+      const isSelected = lvl.id === this.selectedLevelId;
+      const bestPct = this.save.bestProgress[lvl.id] ?? 0;
+      const bestLives = this.save.bestLivesLeft[lvl.id];
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `level-card${isSelected ? ' selected' : ''}`;
+      btn.disabled = availability === 'locked';
+      btn.dataset.levelId = lvl.id;
+      btn.setAttribute('role', 'listitem');
+
+      const pillClass =
+        availability === 'completed'
+          ? 'status-completed'
+          : availability === 'current'
+            ? 'status-current'
+            : 'status-locked';
+      const pillText =
+        availability === 'completed'
+          ? 'COMPLETED'
+          : availability === 'current'
+            ? 'CURRENT LEVEL'
+            : 'LOCKED';
+
+      const bestStats =
+        availability === 'completed' && bestLives !== undefined
+          ? `Best: 100% · ${bestLives}/${lvl.maxLives} lives left`
+          : `Best: ${bestPct}% · ${lvl.checkpoints.length} checkpoints · ${formatTime(lvl.durationSeconds)}`;
+
+      btn.innerHTML = `
+        <div class="level-card-top">
+          <span class="level-card-title">${lvl.name}</span>
+          <span class="level-status-pill ${pillClass}">${pillText}</span>
+        </div>
+        <span class="level-card-sub">${lvl.subtitle}</span>
+        <div class="level-card-meta">
+          <span class="hud-nums">${bestStats}</span>
+          <span>${lvl.bpm} BPM · ${lvl.difficulty}</span>
+        </div>
+        <div class="level-mini-bar" aria-hidden="true">
+          <div class="level-mini-bar-fill" style="width: ${availability === 'completed' ? 100 : bestPct}%"></div>
+        </div>
+      `;
+
+      if (availability !== 'locked') {
+        btn.addEventListener('click', () => {
+          this.selectedLevelId = lvl.id;
+          this.renderWelcomeScreen();
+        });
+      }
+
+      this.levelListEl.appendChild(btn);
+    }
+
+    const activeLvl = getLevelById(this.selectedLevelId);
+    const numStr = String(activeLvl.number).padStart(2, '0');
+    const isCompleted = this.save.completedLevels.includes(activeLvl.id);
+    this.playBtnLabelEl.textContent = isCompleted ? `REPLAY LEVEL ${numStr}` : `LAUNCH LEVEL ${numStr}`;
+  }
+
+  startLevel(levelId: string): void {
+    this.audio.unlock();
+    this.selectedLevelId = levelId;
+    this.level = this.cloneLevel(getLevelById(levelId));
+    this.lives = this.level.maxLives;
+    this.activeCheckpointIndex = -1;
+    this.pendingFullReset = false;
+    this.respawnTimer = 0;
+    this.player = this.createFreshPlayer(0);
+    this.particles.clear();
+    this.jumpHeld = false;
+    this.jumpJustPressed = false;
+    this.cameraX = -this.getPlayerLeadOffset();
+    this.cameraYOffset = 0;
+    this.shakeTimer = 0;
+    this.hideToast();
+
+    this.save.attempts[levelId] = (this.save.attempts[levelId] ?? 0) + 1;
+    persistSaveData(this.save);
+
+    this.screen = 'playing';
+    this.welcomeScreenEl.classList.add('hidden');
+    this.pauseScreenEl.classList.add('hidden');
+    this.victoryScreenEl.classList.add('hidden');
+    this.hudEl.classList.remove('hidden');
+
+    this.setupHudForLevel();
+    this.updateHud();
+    this.audio.startMusic(this.level.bpm, 0);
+  }
+
+  private setupHudForLevel(): void {
+    this.hudLevelNameEl.textContent = this.level.name;
+    this.hudCheckpointMarkersEl.innerHTML = '';
+
+    for (const cp of this.level.checkpoints) {
+      const pct = (cp.x / this.level.lengthPx) * 100;
+      const dot = document.createElement('span');
+      dot.className = 'hud-cp-dot';
+      dot.style.left = `${pct.toFixed(2)}%`;
+      dot.title = `${cp.label} — ${cp.zoneName}`;
+      dot.dataset.cpIndex = String(cp.index);
+      this.hudCheckpointMarkersEl.appendChild(dot);
+    }
+
+    this.renderLifePips();
+  }
+
+  private renderLifePips(): void {
+    this.hudLivesEl.innerHTML = '';
+    for (let i = 0; i < this.level.maxLives; i++) {
+      const pip = document.createElement('span');
+      pip.className = `life-pip${i >= this.lives ? ' lost' : ''}`;
+      this.hudLivesEl.appendChild(pip);
+    }
+    this.hudLivesEl.setAttribute('aria-label', `${this.lives} of ${this.level.maxLives} lives remaining`);
+  }
+
+  private updateHud(): void {
+    const progress = Math.max(0, Math.min(1, this.player.x / this.level.lengthPx));
+    const pct = Math.floor(progress * 100);
+    const currentSecs = progress * this.level.durationSeconds;
+
+    this.hudProgressFillEl.style.width = `${(progress * 100).toFixed(2)}%`;
+    this.hudProgressWrapEl.setAttribute('aria-valuenow', String(pct));
+    this.hudProgressPctEl.textContent = `${pct}%`;
+    this.hudTimerEl.textContent = `${formatTime(currentSecs)} / ${formatTime(this.level.durationSeconds)}`;
+
+    const zone = this.getCurrentZone(this.player.x);
+    this.hudZoneNameEl.textContent = zone.name;
+
+    // Sync checkpoint dots
+    const dots = this.hudCheckpointMarkersEl.children;
+    for (let i = 0; i < dots.length; i++) {
+      const cp = this.level.checkpoints[i];
+      if (cp) {
+        dots[i].classList.toggle('reached', cp.activated);
+      }
+    }
+  }
+
+  private pauseGame(): void {
+    if (this.screen !== 'playing' && this.screen !== 'respawning') return;
+    this.screen = 'paused';
+    this.jumpHeld = false;
+    this.audio.stopMusic();
+    this.recordBestProgress();
+
+    const pct = Math.floor(Math.max(0, Math.min(1, this.player.x / this.level.lengthPx)) * 100);
+    this.pauseLevelTitleEl.textContent = this.level.name;
+    this.pauseStatsEl.textContent = `Progress: ${pct}% · Lives: ${this.lives} / ${this.level.maxLives}`;
+    this.pauseScreenEl.classList.remove('hidden');
+  }
+
+  private resumeGame(): void {
+    if (this.screen !== 'paused') return;
+    this.pauseScreenEl.classList.add('hidden');
+    this.screen = this.player.alive ? 'playing' : 'respawning';
+    if (this.player.alive) {
+      this.audio.startMusic(this.level.bpm, this.player.x / this.level.speed);
+    }
+  }
+
+  private returnToWelcome(): void {
+    this.audio.stopMusic();
+    this.recordBestProgress();
+    this.screen = 'welcome';
+    this.jumpHeld = false;
+    this.hudEl.classList.add('hidden');
+    this.pauseScreenEl.classList.add('hidden');
+    this.victoryScreenEl.classList.add('hidden');
+    this.hideToast();
+    this.renderWelcomeScreen();
+    this.welcomeScreenEl.classList.remove('hidden');
+  }
+
+  private completeLevel(): void {
+    this.audio.stopMusic();
+    this.audio.playVictory();
+    this.screen = 'victory';
+    this.jumpHeld = false;
+
+    // Persist completion & best run to browser localStorage
+    if (!this.save.completedLevels.includes(this.level.id)) {
+      this.save.completedLevels.push(this.level.id);
+    }
+    this.save.bestProgress[this.level.id] = 100;
+    const prevBestLives = this.save.bestLivesLeft[this.level.id] ?? 0;
+    this.save.bestLivesLeft[this.level.id] = Math.max(prevBestLives, this.lives);
+
+    const next = getNextLevel(this.level.id);
+    if (next) {
+      this.save.currentLevelId = next.id;
+    } else {
+      this.save.currentLevelId = this.level.id;
+    }
+    persistSaveData(this.save);
+
+    this.hudEl.classList.add('hidden');
+    this.hideToast();
+
+    this.victoryLevelTitleEl.textContent = this.level.name;
+    this.victoryLivesEl.textContent = `${this.lives} / ${this.level.maxLives}`;
+    this.victoryTimeEl.textContent = formatTime(this.level.durationSeconds);
+    this.victoryNextBtn.classList.toggle('hidden', !next);
+    this.victoryScreenEl.classList.remove('hidden');
+  }
+
+  private recordBestProgress(): void {
+    const pct = Math.floor(Math.max(0, Math.min(1, this.player.x / this.level.lengthPx)) * 100);
+    const prev = this.save.bestProgress[this.level.id] ?? 0;
+    if (pct > prev) {
+      this.save.bestProgress[this.level.id] = pct;
+      persistSaveData(this.save);
+    }
+  }
+
+  private showToast(
+    title: string,
+    sub: string,
+    tone: 'info' | 'checkpoint' | 'danger' = 'info',
+    duration = 1.9,
+  ): void {
+    this.currentToastTitle = title;
+    this.currentToastSub = sub;
+    this.toastTimer = duration;
+    this.toastTitleEl.textContent = title;
+    this.toastSubEl.textContent = sub;
+    this.toastEl.classList.remove('hidden', 'toast-checkpoint', 'toast-danger');
+    if (tone === 'checkpoint') this.toastEl.classList.add('toast-checkpoint');
+    if (tone === 'danger') this.toastEl.classList.add('toast-danger');
+  }
+
+  private hideToast(): void {
+    this.toastTimer = 0;
+    this.currentToastTitle = '';
+    this.currentToastSub = '';
+    this.toastEl.classList.add('hidden');
+  }
+
+  private getPlayerLeadOffset(): number {
+    return Math.round(Math.min(280, this.renderer.viewportWidth * 0.24));
+  }
+
+  private getCurrentZone(worldX: number): ZoneTheme {
+    let active = this.level.zones[0];
+    for (const z of this.level.zones) {
+      if (worldX >= z.startX) active = z;
+    }
+    return active;
+  }
+
+  // ==================== SIMULATION STEP ====================
+
+  private stepSimulation(dt: number): void {
+    this.elapsedTime += dt;
+
+    if (this.toastTimer > 0) {
+      this.toastTimer -= dt;
+      if (this.toastTimer <= 0) {
+        this.hideToast();
+      }
+    }
+
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    }
+
+    // Idle cyber animation behind welcome / victory screens
+    if (this.screen === 'welcome' || this.screen === 'victory') {
+      this.cameraX += 110 * dt;
+      this.audio.updateVisualPulse(dt, this.elapsedTime, false);
+      this.particles.update(dt);
+      return;
+    }
+
+    if (this.screen === 'paused') {
+      return;
+    }
+
+    this.particles.update(dt);
+
+    // Respawning countdown state
+    if (this.screen === 'respawning') {
+      this.audio.updateVisualPulse(dt, this.player.x / this.level.speed, false);
+      this.respawnTimer -= dt;
+      if (this.respawnTimer <= 0) {
+        this.finishRespawn();
+      }
+      return;
+    }
+
+    // Active Gameplay ('playing')
+    const p = this.player;
+    const prevY = p.y;
+    const wasGrounded = p.grounded;
+
+    // 1. Timers
+    if (p.grounded) {
+      p.coyoteTimer = COYOTE_TIME;
+    } else {
+      p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+    }
+    if (p.jumpBufferTimer > 0) {
+      p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
+    }
+    if (p.squash > 0) {
+      p.squash = Math.max(0, p.squash - dt * 5.5);
+    }
+    if (p.respawnFlash > 0) {
+      p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
+    }
+
+    // 2. Jump trigger (auto-jump when held, or buffered tap)
+    const wantsJump = this.jumpHeld || p.jumpBufferTimer > 0;
+    if (wantsJump && p.coyoteTimer > 0) {
+      p.vy = JUMP_VY;
+      p.grounded = false;
+      p.coyoteTimer = 0;
+      p.jumpBufferTimer = 0;
+      p.squash = 0;
+      this.orbConsumedOnPress = true; // don't also consume an overlapping orb on the same jump press
+      this.audio.playJump();
+      const zone = this.getCurrentZone(p.x);
+      this.particles.emitJumpBurst(p.x + p.size * 0.5, p.y, zone.accent);
+    }
+
+    // 3. Integrate motion
+    p.x += this.level.speed * dt;
+    p.vy -= GRAVITY * dt;
+    p.y += p.vy * dt;
+
+    // Ground floor resolution (y = 0)
+    p.grounded = false;
+    if (p.y <= 0) {
+      p.y = 0;
+      if (p.vy < 0) p.vy = 0;
+      p.grounded = true;
+    }
+
+    // 4. Obstacle collision & interaction pass
+    const crashed = this.resolveObstacles(prevY);
+    if (crashed) {
+      this.jumpJustPressed = false;
+      return;
+    }
+
+    // 5. Landing feedback & cube rotation
+    if (p.grounded) {
+      if (!wasGrounded) {
+        p.squash = 0.75;
+      }
+      // Snap cleanly to nearest 90-degree angle when grounded
+      const quarter = Math.PI / 2;
+      const targetAngle = Math.round(p.rotation / quarter) * quarter;
+      const diff = targetAngle - p.rotation;
+      p.rotation += diff * Math.min(1, dt * 26);
+      if (Math.abs(diff) < 0.02) p.rotation = targetAngle;
+    } else {
+      p.rotation += ROTATION_SPEED * dt;
+    }
+
+    // 6. Trail & sparks
+    this.trailTimer += dt;
+    if (this.trailTimer >= 0.022) {
+      this.trailTimer = 0;
+      p.trail.push({ x: p.x, y: p.y, alpha: 1 });
+      if (p.trail.length > 14) p.trail.shift();
+      if (p.grounded) {
+        const zone = this.getCurrentZone(p.x);
+        this.particles.emitTrailSpark(p.x + 4, p.y + 2, zone.accent);
+      }
+    }
+
+    // 7. Camera follow (horizontal lock + gentle vertical follow for high skybridges)
+    this.cameraX = p.x - this.getPlayerLeadOffset();
+    const desiredCamY = p.y > 140 ? (p.y - 140) * 0.65 : 0;
+    this.cameraYOffset += (desiredCamY - this.cameraYOffset) * Math.min(1, dt * 6);
+
+    // 8. Checkpoints check
+    for (const cp of this.level.checkpoints) {
+      if (!cp.activated && p.x >= cp.x) {
+        cp.activated = true;
+        this.activeCheckpointIndex = cp.index;
+        this.recordBestProgress();
+        this.audio.playCheckpoint();
+        this.particles.emitCheckpointBurst(cp.x, 0);
+        this.showToast(`CHECKPOINT ${cp.index + 1} REACHED`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
+      }
+    }
+
+    // 9. Beat pulse & HUD update
+    this.audio.updateVisualPulse(dt, p.x / this.level.speed, true);
+    this.updateHud();
+
+    // 10. Finish Portal check
+    if (p.x >= this.level.lengthPx) {
+      this.completeLevel();
+    }
+
+    this.jumpJustPressed = false;
+  }
+
+  private resolveObstacles(prevY: number): boolean {
+    const p = this.player;
+    const pLeft = p.x;
+    const pRight = p.x + p.size;
+    const pBottom = p.y;
+    const pTop = p.y + p.size;
+
+    const obstacles = this.level.obstacles;
+    for (let i = 0; i < obstacles.length; i++) {
+      const obs = obstacles[i];
+      if (obs.x + obs.w < pLeft - 20) continue;
+      if (obs.x > pRight + 20) break;
+
+      if (obs.type === 'block') {
+        const overlapsX = pRight > obs.x + 3 && pLeft < obs.x + obs.w - 3;
+        if (!overlapsX) continue;
+
+        const blockTop = obs.y + obs.h;
+        const blockBottom = obs.y;
+        const overlapsY = pTop > blockBottom + 2 && pBottom < blockTop;
+        if (!overlapsY) continue;
+
+        // Safe top landing (with generous 12px step-up forgiveness so grazing ledge top feels great)
+        if (prevY >= blockTop - 12 && p.vy <= 0) {
+          p.y = blockTop;
+          p.vy = 0;
+          p.grounded = true;
+        } else if (prevY + p.size <= blockBottom + 10 && p.vy > 0) {
+          // Clean head bump on underside of floating platform
+          p.y = blockBottom - p.size;
+          p.vy = 0;
+        } else {
+          // Lethal impact with the solid front face of the block
+          this.handleObstacleHit();
+          return true;
+        }
+      } else if (obs.type === 'pad') {
+        if (!obs.triggered && this.aabbOverlap(pLeft, pBottom, pRight, pTop, obs.x, obs.y, obs.x + obs.w, obs.y + obs.h + 8)) {
+          obs.triggered = true;
+          p.vy = PAD_VY;
+          p.grounded = false;
+          p.coyoteTimer = 0;
+          this.audio.playPadBoost();
+          this.particles.emitShockwave(obs.x + obs.w * 0.5, obs.y + 10, '#c8ff2e', 38);
+        }
+      } else if (obs.type === 'orb') {
+        // Generous circular overlap for mid-air jump orb
+        const cx = obs.x + obs.w * 0.5;
+        const cy = obs.y + obs.h * 0.5;
+        const pcx = p.x + p.size * 0.5;
+        const pcy = p.y + p.size * 0.5;
+        const distSq = (cx - pcx) ** 2 + (cy - pcy) ** 2;
+        const hitRadius = obs.w * 0.5 + p.size * 0.5 + 10;
+
+        if (!obs.triggered && distSq <= hitRadius * hitRadius) {
+          const canTrigger = this.jumpJustPressed || (this.jumpHeld && !this.orbConsumedOnPress);
+          if (canTrigger) {
+            obs.triggered = true;
+            this.orbConsumedOnPress = true;
+            p.vy = ORB_VY;
+            p.grounded = false;
+            p.coyoteTimer = 0;
+            p.jumpBufferTimer = 0;
+            this.audio.playOrbBounce();
+            this.particles.emitShockwave(cx, cy, '#ffbe3b', 42);
+          }
+        }
+      } else if (obs.type === 'spike' || obs.type === 'ceiling_spike') {
+        // Forgiving inset hitbox inside the visual spike triangle
+        const padX = 9;
+        const padTip = 11;
+        const hLeft = obs.x + padX;
+        const hRight = obs.x + obs.w - padX;
+        const hBottom = obs.type === 'spike' ? obs.y : obs.y + padTip;
+        const hTop = obs.type === 'spike' ? obs.y + obs.h - padTip : obs.y + obs.h;
+
+        if (this.aabbOverlap(pLeft + 4, pBottom + 2, pRight - 4, pTop - 2, hLeft, hBottom, hRight, hTop)) {
+          this.handleObstacleHit();
+          return true;
+        }
+      } else if (obs.type === 'saw') {
+        const cx = obs.x + obs.w * 0.5;
+        const cy = obs.y + obs.h * 0.5;
+        const pcx = p.x + p.size * 0.5;
+        const pcy = p.y + p.size * 0.5;
+        const dx = cx - pcx;
+        const dy = cy - pcy;
+        const forgivingRadius = obs.w * 0.36 + p.size * 0.38;
+        if (dx * dx + dy * dy < forgivingRadius * forgivingRadius) {
+          this.handleObstacleHit();
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  private aabbOverlap(
+    aLeft: number,
+    aBottom: number,
+    aRight: number,
+    aTop: number,
+    bLeft: number,
+    bBottom: number,
+    bRight: number,
+    bTop: number,
+  ): boolean {
+    return aLeft < bRight && aRight > bLeft && aBottom < bTop && aTop > bBottom;
+  }
+
+  private handleObstacleHit(): void {
+    const p = this.player;
+    p.alive = false;
+    this.recordBestProgress();
+
+    const zone = this.getCurrentZone(p.x);
+    this.particles.emitShatter(p.x + p.size * 0.5, p.y + p.size * 0.5, zone.accent, '#ff2d78');
+    this.shakeTimer = 0.28;
+    this.shakeIntensity = 9;
+    this.lives = Math.max(0, this.lives - 1);
+    this.renderLifePips();
+    this.audio.stopMusic();
+
+    this.screen = 'respawning';
+
+    if (this.lives > 0) {
+      this.pendingFullReset = false;
+      this.respawnTimer = 0.62;
+      this.audio.playHit();
+      const lifeWord = this.lives === 1 ? 'life' : 'lives';
+      if (this.activeCheckpointIndex >= 0) {
+        this.showToast(
+          `REWINDING TO CHECKPOINT ${this.activeCheckpointIndex + 1}`,
+          `${this.lives} ${lifeWord} remaining`,
+          'danger',
+          1.4,
+        );
+      } else {
+        this.showToast(
+          'OBSTACLE HIT — RETRYING',
+          `${this.lives} ${lifeWord} remaining`,
+          'danger',
+          1.4,
+        );
+      }
+    } else {
+      // Ran out of lives: full reset back to start of level with all 4 lives restored!
+      this.pendingFullReset = true;
+      this.respawnTimer = 0.95;
+      this.audio.playFullReset();
+      this.showToast(
+        'OUT OF LIVES — RESET TO START',
+        `Restoring all ${this.level.maxLives} lives`,
+        'danger',
+        2.1,
+      );
+    }
+  }
+
+  private finishRespawn(): void {
+    let spawnX = 0;
+
+    if (this.pendingFullReset) {
+      // Reset to start of level with all 4 lives restored and fresh checkpoints
+      this.lives = this.level.maxLives;
+      this.activeCheckpointIndex = -1;
+      for (const cp of this.level.checkpoints) {
+        cp.activated = false;
+      }
+      for (const obs of this.level.obstacles) {
+        obs.triggered = false;
+      }
+      this.pendingFullReset = false;
+      this.renderLifePips();
+      spawnX = 0;
+    } else {
+      // Return to last passed checkpoint (or 0 if none passed yet)
+      spawnX =
+        this.activeCheckpointIndex >= 0
+          ? this.level.checkpoints[this.activeCheckpointIndex].x
+          : 0;
+      for (const obs of this.level.obstacles) {
+        if (obs.x >= spawnX - 40) obs.triggered = false;
+      }
+    }
+
+    this.player = this.createFreshPlayer(spawnX);
+    this.player.respawnFlash = 1;
+    this.cameraX = spawnX - this.getPlayerLeadOffset();
+    this.cameraYOffset = 0;
+    this.screen = 'playing';
+
+    const zone = this.getCurrentZone(spawnX);
+    this.particles.emitRespawnBeam(spawnX + PLAYER_SIZE * 0.5, 0, zone.accent);
+    this.updateHud();
+    this.audio.startMusic(this.level.bpm, spawnX / this.level.speed);
+  }
+
+  // ==================== RENDER & MAIN LOOP ====================
+
+  private renderFrame(): void {
+    const shakeScale = this.shakeTimer > 0 ? (this.shakeTimer / 0.28) * this.shakeIntensity : 0;
+    const shakeX = shakeScale > 0 ? (Math.random() - 0.5) * 2 * shakeScale : 0;
+    const shakeY = shakeScale > 0 ? (Math.random() - 0.5) * 2 * shakeScale : 0;
+
+    const zone = this.getCurrentZone(this.screen === 'welcome' ? this.cameraX % this.level.lengthPx : this.player.x);
+
+    this.renderer.render({
+      level: this.level,
+      player: this.player,
+      cameraX: this.cameraX,
+      cameraYOffset: this.cameraYOffset,
+      shakeX,
+      shakeY,
+      time: this.elapsedTime,
+      beatPulse: this.audio.beatPulse,
+      zone,
+      particles: this.particles,
+      fps: this.fps,
+      frameTimeMs: this.frameTimeMs,
+      isPlaying: this.screen === 'playing',
+    });
+  }
+
+  private startLoop(): void {
+    this.lastRafTime = performance.now();
+
+    const tick = (now: number) => {
+      this.rafId = requestAnimationFrame(tick);
+
+      const rawDt = Math.max(0, now - this.lastRafTime);
+      this.lastRafTime = now;
+      this.frameTimeMs = rawDt > 0 ? rawDt : 16.7;
+
+      this.fpsFrames++;
+      if (now - this.fpsLastSample >= 500) {
+        this.fps = (this.fpsFrames * 1000) / (now - this.fpsLastSample);
+        this.fpsFrames = 0;
+        this.fpsLastSample = now;
+      }
+
+      const clampedSeconds = Math.min(rawDt / 1000, 0.08);
+      this.accumulator += clampedSeconds;
+      while (this.accumulator >= FIXED_DT) {
+        this.stepSimulation(FIXED_DT);
+        this.accumulator -= FIXED_DT;
+      }
+
+      this.renderFrame();
+    };
+
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  // ==================== DETERMINISTIC TESTING HOOKS ====================
+
+  private installTestHooks(): void {
+    const win = window as unknown as {
+      render_game_to_text?: () => string;
+      advanceTime?: (ms: number) => void;
+    };
+
+    win.render_game_to_text = () => {
+      const viewLeft = this.cameraX - 40;
+      const viewRight = this.cameraX + this.renderer.viewportWidth + 60;
+      const visibleObstacles: Array<{ type: Obstacle['type']; x: number; y: number; w: number; h: number }> = [];
+      for (const o of this.level.obstacles) {
+        if (o.x + o.w < viewLeft) continue;
+        if (o.x > viewRight) break;
+        visibleObstacles.push({
+          type: o.type,
+          x: Math.round(o.x),
+          y: Math.round(o.y),
+          w: o.w,
+          h: o.h,
+        });
+      }
+
+      const payload = {
+        coords: 'origin at level start ground surface; +x right, +y up above ground (px)',
+        screen: this.screen,
+        level: {
+          id: this.level.id,
+          name: this.level.name,
+          durationSeconds: this.level.durationSeconds,
+          lengthPx: this.level.lengthPx,
+          bpm: this.level.bpm,
+        },
+        player: {
+          x: Math.round(this.player.x),
+          y: Math.round(this.player.y),
+          vy: Math.round(this.player.vy),
+          grounded: this.player.grounded,
+          alive: this.player.alive,
+        },
+        lives: this.lives,
+        maxLives: this.level.maxLives,
+        activeCheckpointIndex: this.activeCheckpointIndex,
+        checkpoints: this.level.checkpoints.map((c) => ({
+          index: c.index,
+          x: c.x,
+          activated: c.activated,
+        })),
+        progressPct: Math.floor(Math.max(0, Math.min(1, this.player.x / this.level.lengthPx)) * 100),
+        muted: this.audio.isMuted,
+        toast: this.toastTimer > 0 ? { title: this.currentToastTitle, sub: this.currentToastSub } : null,
+        save: {
+          completedLevels: this.save.completedLevels,
+          currentLevelId: this.save.currentLevelId,
+          bestProgress: this.save.bestProgress,
+        },
+        visibleObstacles: visibleObstacles.slice(0, 12),
+      };
+      return JSON.stringify(payload);
+    };
+
+    win.advanceTime = (ms: number) => {
+      const totalSeconds = Math.max(0, ms) / 1000;
+      const steps = Math.max(1, Math.round(totalSeconds / FIXED_DT));
+      const dt = totalSeconds / steps;
+      for (let i = 0; i < steps; i++) {
+        this.stepSimulation(dt);
+      }
+      this.renderFrame();
+    };
+  }
+
+  dispose(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.ac.abort();
+    this.audio.dispose();
+  }
+}
