@@ -33,11 +33,11 @@ function buildLevel1(): LevelDefinition {
   b.block(5, 2.9, 4, 1, 1);
   b.spikes(5, 2.9, 4, 0);
 
-  // Bar 7–9: Crisp beat-synced single & double spikes
+  // Bar 7–9: Crisp beat-synced spikes including Zone 1 standalone 3-spike jump (no booster)
   b.spikes(7, 3, 1);
   b.spikes(8, 2, 1);
-  b.spikes(9, 0.5, 2);
-  b.spikes(9, 3, 1);
+  b.spikes(9, 0.5, 3);
+  b.spikes(9, 3.2, 1);
 
   // Bar 10–11: Mini block hop into clean run-in to Checkpoint 1
   b.block(10, 1.2, 4, 1, 0);
@@ -67,8 +67,8 @@ function buildLevel1(): LevelDefinition {
   b.block(22, 1.8, 4, 1, 2);
   b.spikes(22, 1.8, 4, 0);
 
-  // Rhythmic double-spike finish before CP2
-  b.spikes(24, 2, 2);
+  // Zone 2 standalone 3-spike jump (no booster) before CP2
+  b.spikes(24, 2, 3);
   // Bars 25–27.5: Safe runway around Checkpoint 2 (Bar 26)
 
   // =========================================================================
@@ -93,9 +93,9 @@ function buildLevel1(): LevelDefinition {
   b.block(34, 1.85, 5, 1, 3);
   b.spikes(35, 3.5, 1);
 
-  // Sawblade rhythm + clean approach to CP3
+  // Sawblade rhythm + Zone 3 standalone 3-spike jump (no booster) before CP3
   b.saw(36, 2, 0);
-  b.spikes(37, 1.5, 2);
+  b.spikes(37, 1.5, 3);
   // Bars 38–40.5: Safe runway around Checkpoint 3 (Bar 39)
 
   // =========================================================================
@@ -114,9 +114,9 @@ function buildLevel1(): LevelDefinition {
   b.block(42, 3.1, 6, 1, 4, 3);
   b.ceilingSpike(43, 0.4, 2, 7.6);
 
-  // Fast cyber-hop corridor
+  // Fast cyber-hop corridor with Zone 4 standalone 3-spike jump (no booster)
   b.saw(45, 2.5, 0);
-  b.spikes(46, 1.5, 2);
+  b.spikes(46, 1.5, 3);
   b.saw(47, 0.5, 0);
 
   // Orb gap combo
@@ -144,14 +144,14 @@ function buildLevel1(): LevelDefinition {
   // Drop into Orb Gap
   b.orbGap(57, 2.5);
 
-  // Rhythmic crescendo (syncopated spikes & saws)
-  b.spikes(59, 2.5, 2);
+  // Rhythmic crescendo with Zone 5 standalone 3-spike jump (no booster)
+  b.spikes(59, 2.5, 3);
   b.saw(60, 1.5, 0);
   b.spikes(61, 0.5, 2);
 
   // Final heroic jump pad flourish right before the Finish Portal
   b.pad(61, 3, 0);
-  b.spikes(61, 3, 3, 0, 1.3);
+  b.spikes(61, 3, 4, 0, 1.3);
   // Bars 62.6–64: Clean victory glide straight into the glowing Finish Portal!
 
   const { obstacles, checkpoints } = b.build();
