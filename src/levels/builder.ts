@@ -125,6 +125,21 @@ export class LevelBuilder {
   }
 
   /**
+   * Trap launch pad: a normal-looking upward launch pad positioned directly beneath
+   * an overhead cyber beam lined with downward ceiling spikes.
+   * - Touching the pad launches the cube straight into the ceiling spikes (costs 1 life).
+   * - Jumping over the pad clears it comfortably with visible headroom below the spikes.
+   */
+  padTrap(bar: number, beat = 0, spikeCount = 4): this {
+    this.pad(bar, beat, 0);
+    // Pad launch arc peaks at y=204.6px (player top 244.6px) across dx=60..210px.
+    // Normal jump peaks at y=118px (player top 158px), safely beneath ceiling spikes at y=176..220px.
+    this.ceilingSpike(bar, beat, spikeCount, 4, 0.5);
+    this.block(bar, beat, spikeCount, 1, 5, 0.5);
+    return this;
+  }
+
+  /**
    * Classic Geometry Dash hold-to-climb ramp of single-tile ledges (width = 44px ≈ sprite width).
    * Exact 120Hz physics spacing: each auto-jump while holding Space covers 220px (5 tiles)
    * horizontally and climbs +44px (1 tile) vertically, so lining up the first jump and
