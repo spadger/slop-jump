@@ -140,6 +140,65 @@ export class LevelBuilder {
   }
 
   /**
+   * Pair of 2 adjacent trap launch pads that must BOTH be cleared in one jump.
+   * Touching either pad launches the cube straight into the 5-tile overhead spike beam.
+   */
+  padTrapPair(bar: number, beat = 0): this {
+    this.pad(bar, beat, 0, 0);
+    this.pad(bar, beat, 0, 1);
+    this.ceilingSpike(bar, beat, 5, 4, 0.5);
+    this.block(bar, beat, 5, 1, 5, 0.5);
+    return this;
+  }
+
+  /**
+   * Sequence of 2–4 spaced trap launch pads beneath a continuous spiked cyber ceiling.
+   * Spaced at 330–340px (not a multiple of the 245px auto-jump span), so holding Space
+   * continuously ALWAYS lands on a pad and blasts into the ceiling spikes — the player
+   * must time each jump rhythmically (jump, land, brief beat, jump again).
+   */
+  padTrapSequence(bar: number, beat = 0, count = 3, spacingPx = 340): this {
+    const baseX = this.xAt(bar, beat);
+    const clampedCount = Math.max(2, Math.min(4, count));
+
+    for (let i = 0; i < clampedCount; i++) {
+      this.obstacles.push({
+        id: this.nextId++,
+        type: 'pad',
+        x: baseX + i * spacingPx,
+        y: 0,
+        w: TILE,
+        h: 16,
+      });
+    }
+
+    // Continuous overhead spiked ceiling spanning every pad's upward launch arc
+    const ceilingStartX = baseX + Math.round(TILE * 0.5);
+    const ceilingEndX = baseX + (clampedCount - 1) * spacingPx + Math.round(TILE * 4.5);
+    const spikeTiles = Math.ceil((ceilingEndX - ceilingStartX) / TILE);
+
+    for (let i = 0; i < spikeTiles; i++) {
+      this.obstacles.push({
+        id: this.nextId++,
+        type: 'ceiling_spike',
+        x: ceilingStartX + i * TILE,
+        y: 4 * TILE,
+        w: TILE,
+        h: TILE,
+      });
+    }
+    this.obstacles.push({
+      id: this.nextId++,
+      type: 'block',
+      x: ceilingStartX,
+      y: 5 * TILE,
+      w: spikeTiles * TILE,
+      h: TILE,
+    });
+    return this;
+  }
+
+  /**
    * Classic Geometry Dash hold-to-climb ramp of single-tile ledges (width = 44px ≈ sprite width).
    * Exact 120Hz physics spacing: each auto-jump while holding Space covers 220px (5 tiles)
    * horizontally and climbs +44px (1 tile) vertically, so lining up the first jump and

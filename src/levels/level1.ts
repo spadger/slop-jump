@@ -53,27 +53,26 @@ function buildLevel1(): LevelDefinition {
   b.spikes(14, 3.2, 2);
   b.spikes(15, 1.8, 1);
 
-  // Skybridge 1 (helpful pad launch) followed immediately by Zone 2 Trap Launch Pad!
+  // Skybridge 1 (helpful pad launch) followed by Zone 2 single Trap Launch Pad
   b.skybridge(16, 0.5, 6);
-  b.padTrap(17, 3.2);
+  b.padTrap(17, 3.0);
   b.spikes(18, 2.2, 1);
 
   // Bar 19.2: 4-ledge single-tile hold-to-climb ramp!
   b.holdRamp(19, 1, 4);
 
-  // Bar 21.3–23.5: Tight post-ramp rhythm + stepping platform into Zone 2 3-spike
-  b.spikes(21, 1.5, 1);
-  b.spikes(22, 0, 2);
-  b.block(22, 2.2, 4, 1, 0);
-  b.spikes(23, 1.8, 1);
+  // Bar 21.5: Pair of 2 adjacent trap launch pads (clear both in one jump!) + block hop
+  b.padTrapPair(21, 2.0);
+  b.block(22, 2.6, 4, 1, 0);
+  b.spikes(23, 2.2, 1);
 
   // Zone 2 standalone 3-spike jump (no booster) before CP2
-  b.spikes(24, 1.5, 3);
-  // Bars 25.0–27.0: Safe runway around Checkpoint 2 (Bar 26)
+  b.spikes(24, 2.0, 3);
+  // Bars 25.2–27.0: Safe runway around Checkpoint 2 (Bar 26)
 
   // =========================================================================
   // ZONE 3: CYBER CORE (Bars 26–39 | 0:49 – 1:13)
-  // Saws, orb gap, 4-ledge hold-ramp, pad highway, and Zone 3 3-spike.
+  // Saws, orb gap, 3-pad timed trap sequence, 4-ledge hold-ramp, Zone 3 3-spike.
   // =========================================================================
   b.spikes(27, 1, 2);
   b.saw(27, 3.5, 0);
@@ -83,24 +82,22 @@ function buildLevel1(): LevelDefinition {
   // Mid-Air Jump Orb gap
   b.orbGap(29, 3);
 
-  // Zone 3 Trap Launch Pad (jump over the pad to avoid the overhead spikes!) + quick hop
-  b.padTrap(31, 3);
-  b.spikes(32, 2.2, 1);
+  // Zone 3: 3-pad timed Trap Launch Pad sequence (cannot be held through — time each hop!)
+  b.padTrapSequence(31, 1.8, 3, 340);
 
-  // Bar 33.4: 4-ledge single-tile hold-to-climb ramp!
-  b.holdRamp(33, 1.5, 4);
+  // Bar 33.6: 4-ledge single-tile hold-to-climb ramp!
+  b.holdRamp(33, 2.2, 4);
 
   // Brisk saw & spike sequence into Zone 3 standalone 3-spike jump (no booster) before CP3
-  b.spikes(35, 2, 2);
-  b.saw(36, 0.8, 0);
-  b.spikes(36, 3.2, 1);
-  b.spikes(37, 2, 3); // Zone 3 standalone 3-spike (no booster)
+  b.spikes(35, 2.6, 2);
+  b.saw(36, 1.2, 0);
+  b.spikes(37, 2.0, 3); // Zone 3 standalone 3-spike (no booster)
   // Bars 38.2–40.0: Safe runway around Checkpoint 3 (Bar 39)
 
   // =========================================================================
   // ZONE 4: OVERCLOCK GRID (Bars 39–52 | 1:13 – 1:38)
-  // High-density syncopation, dramatic 5-ledge hold-ramp, pad skybridge,
-  // orb combo, and Zone 4 standalone 3-spike.
+  // High-density syncopation, 5-ledge hold-ramp, 4-pad timed trap sequence,
+  // standalone 3-spike, and orb combo.
   // =========================================================================
   b.spikes(40, 1, 2);
   b.spikes(40, 3.2, 1);
@@ -109,10 +106,11 @@ function buildLevel1(): LevelDefinition {
   // Bar 42.2: Dramatic 5-ledge hold-to-climb ramp! (line up & hold Space all the way up!)
   b.holdRamp(42, 1, 5);
 
-  // Fast cyber-hop corridor with Zone 4 Trap Launch Pad + standalone 3-spike jump
-  b.padTrap(44, 3.2);
-  b.spikes(45, 2.5, 2);
-  b.spikes(46, 2, 3); // Zone 4 standalone 3-spike (no booster)
+  // Zone 4: 4-pad timed Trap Launch Pad sequence (4 pads — must time every jump!)
+  b.padTrapSequence(44, 1.0, 4, 340);
+
+  // Zone 4 standalone 3-spike jump (no booster) + saw into Orb Gap
+  b.spikes(46, 1.6, 3); // Zone 4 standalone 3-spike (no booster)
   b.saw(47, 1.2, 0);
 
   // Orb gap combo right into elevated stepping blocks before CP4
@@ -125,8 +123,8 @@ function buildLevel1(): LevelDefinition {
 
   // =========================================================================
   // ZONE 5: FIREWALL FINALE (Bars 52–64 | 1:38 – 2:00)
-  // Full-throttle finale: dense saws/spikes, 4-ledge ramp, skybridge,
-  // orb gap, Zone 5 standalone 3-spike, and final pad flourish!
+  // Dense saws/spikes, 4-ledge ramp, 2-pad trap pair, orb gap, 3-pad timed
+  // trap sequence, Zone 5 standalone 3-spike, and final pad flourish!
   // =========================================================================
   b.spikes(53, 1, 2);
   b.saw(53, 3.2, 0);
@@ -135,16 +133,17 @@ function buildLevel1(): LevelDefinition {
   // Bar 55.0: High-adrenaline 4-ledge hold-to-climb ramp!
   b.holdRamp(55, 0.2, 4);
 
-  // Quick saw hop into Orb Gap + Zone 5 Trap Launch Pad + rhythmic crescendo
-  b.saw(57, 0.4, 0);
-  b.orbGap(57, 2.5);
-  b.padTrap(59, 2.4);
-  b.spikes(60, 1.8, 3); // Zone 5 standalone 3-spike (no booster)
-  b.spikes(61, 0.6, 1);
+  // Pair of 2 adjacent trap pads right after landing, leading into Orb Gap
+  b.padTrapPair(56, 3.0);
+  b.orbGap(57, 2.8);
+
+  // Zone 5: 3-pad timed Trap Launch Pad sequence into final standalone 3-spike
+  b.padTrapSequence(59, 1.5, 3, 330);
+  b.spikes(60, 3.8, 3); // Zone 5 standalone 3-spike (no booster)
 
   // Final heroic jump pad flourish right before the Finish Portal
-  b.pad(61, 3, 0);
-  b.spikes(61, 3, 4, 0, 1.3);
+  b.pad(61, 3.2, 0);
+  b.spikes(61, 3.2, 4, 0, 1.3);
   // Bars 62.6–64: Clean victory glide straight into the glowing Finish Portal!
 
   const { obstacles, checkpoints } = b.build();
