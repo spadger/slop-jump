@@ -339,7 +339,7 @@ body {
   height: 100%;
   object-fit: cover;
   z-index: -2;
-  filter: saturate(1.1) brightness(0.75);
+  filter: saturate(1.15) brightness(0.92);
 }
 
 .overlay-vignette {
@@ -347,8 +347,8 @@ body {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(circle at 50% 35%, rgba(8, 12, 28, 0.42) 0%, rgba(6, 8, 18, 0.88) 80%),
-    linear-gradient(180deg, rgba(6, 8, 18, 0.65) 0%, rgba(6, 8, 18, 0.85) 100%);
+    radial-gradient(circle at 50% 42%, rgba(8, 12, 28, 0.25) 0%, rgba(6, 8, 18, 0.78) 82%),
+    linear-gradient(180deg, rgba(6, 8, 18, 0.55) 0%, rgba(6, 8, 18, 0.76) 100%);
 }
 
 .victory-vignette {
@@ -498,6 +498,13 @@ body {
 }
 
 /* Level Select Cards */
+.level-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
 .level-list {
   display: flex;
   flex-direction: column;
@@ -505,6 +512,7 @@ body {
   max-height: 310px;
   overflow-y: auto;
   padding-right: 2px;
+  flex: 1;
 }
 
 .level-card {

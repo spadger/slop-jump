@@ -124,31 +124,32 @@ export class LevelBuilder {
     return this;
   }
 
-  /** Reusable ascending 3-step cyber staircase with safe spacing */
+  /** Reusable ascending 3-step cyber staircase with generous 4-tile landing windows */
   staircase(startBar: number, startBeat = 0): this {
-    this.block(startBar, startBeat, 2, 1, 0);
-    this.block(startBar, startBeat + 1.15, 2, 1, 1);
-    this.block(startBar, startBeat + 2.3, 3, 1, 2);
+    this.block(startBar, startBeat, 4, 1, 0);
+    this.block(startBar, startBeat + 1.4, 4, 1, 1);
+    this.block(startBar, startBeat + 2.8, 4, 1, 2);
     // Decorative spikes tucked safely underneath the raised steps
-    this.spikes(startBar, startBeat + 1.15, 2, 0);
-    this.spikes(startBar, startBeat + 2.3, 3, 0);
+    this.spikes(startBar, startBeat + 1.4, 4, 0);
+    this.spikes(startBar, startBeat + 2.8, 4, 0);
     return this;
   }
 
-  /** Reusable pad launch onto a high skybridge over spikes */
+  /** Reusable pad launch onto a high skybridge over spikes (exact parabolic arc match) */
   skybridge(startBar: number, startBeat = 0, bridgeWidthTiles = 6): this {
     this.pad(startBar, startBeat, 0);
     this.spikes(startBar, startBeat, 4, 0, 1.3);
-    this.block(startBar, startBeat + 1.25, bridgeWidthTiles, 1, 3);
+    // Pad apex reaches y=204px at dx=159px and crosses y=176px (top of tileY=3) descending at dx=219px
+    this.block(startBar, startBeat + 0.85, bridgeWidthTiles, 1, 3);
     return this;
   }
 
-  /** Reusable orb-assisted gap over a cyber spike pit */
+  /** Reusable orb-assisted gap over a cyber spike pit (exact parabolic arc match) */
   orbGap(startBar: number, startBeat = 0): this {
-    this.block(startBar, startBeat, 2, 1, 0);
-    this.spikes(startBar, startBeat, 5, 0, 2.2);
-    this.orb(startBar, startBeat + 1.25, 2.2);
-    this.block(startBar, startBeat + 2.15, 3, 1, 1);
+    this.block(startBar, startBeat, 4, 1, 0);
+    this.spikes(startBar, startBeat, 6, 0, 4.3);
+    this.orb(startBar, startBeat + 1.5, 2.5);
+    this.block(startBar, startBeat + 2.5, 5, 1, 1);
     return this;
   }
 

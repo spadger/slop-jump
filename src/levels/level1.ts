@@ -28,10 +28,10 @@ function buildLevel1(): LevelDefinition {
   b.spikes(3, 2, 1);
   b.spikes(4, 2, 2);
 
-  // Bar 5–6: First stepping blocks (safe glowing cyan tops!)
-  b.block(5, 2, 2, 1, 0);
-  b.spikes(5, 2, 2, 0, 2.2);
-  b.block(6, 1.5, 3, 1, 1);
+  // Bar 5–6: First stepping blocks (generous 4-tile safe cyan tops!)
+  b.block(5, 1.5, 4, 1, 0);
+  b.block(5, 2.9, 4, 1, 1);
+  b.spikes(5, 2.9, 4, 0);
 
   // Bar 7–9: Crisp beat-synced single & double spikes
   b.spikes(7, 3, 1);
@@ -40,11 +40,10 @@ function buildLevel1(): LevelDefinition {
   b.spikes(9, 3, 1);
 
   // Bar 10–11: Mini block hop into clean run-in to Checkpoint 1
-  b.block(10, 2, 2, 1, 0);
-  b.block(10, 3.2, 3, 1, 1);
-  b.spikes(10, 3.2, 2, 0, 0.3);
-  b.spikes(11, 3.2, 1);
-  // Bars 12–14.5: Safe approach & respawn landing zone around Checkpoint 1 (Bar 13)
+  b.block(10, 1.2, 4, 1, 0);
+  b.block(10, 2.6, 4, 1, 1);
+  b.spikes(10, 2.6, 4, 0);
+  // Bars 11.8–14.5: Safe approach & respawn landing zone around Checkpoint 1 (Bar 13)
 
   // =========================================================================
   // ZONE 2: DATA HIGHWAY (Bars 13–26 | 0:24 – 0:49)
@@ -58,19 +57,18 @@ function buildLevel1(): LevelDefinition {
   b.spikes(18, 2.5, 1);
 
   // Ascending staircase
-  b.staircase(19, 1);
-  b.spikes(20, 3.5, 2);
+  b.staircase(19, 0.5);
+  b.spikes(21, 0.5, 2);
 
-  // Alternating platform pulse
-  b.block(21, 2, 2, 1, 0);
-  b.spikes(21, 2, 2, 0, 2.2);
-  b.block(22, 1.3, 2, 1, 1);
-  b.spikes(22, 1.3, 2, 0, 2.2);
-  b.block(23, 0.6, 3, 1, 2);
-  b.spikes(23, 0.6, 3, 0);
+  // Alternating platform pulse (generous 4-tile landings)
+  b.block(21, 3, 4, 1, 0);
+  b.block(22, 0.4, 4, 1, 1);
+  b.spikes(22, 0.4, 4, 0);
+  b.block(22, 1.8, 4, 1, 2);
+  b.spikes(22, 1.8, 4, 0);
 
   // Rhythmic double-spike finish before CP2
-  b.spikes(24, 2.5, 2);
+  b.spikes(24, 2, 2);
   // Bars 25–27.5: Safe runway around Checkpoint 2 (Bar 26)
 
   // =========================================================================
@@ -89,10 +87,10 @@ function buildLevel1(): LevelDefinition {
   b.saw(32, 3, 3.6);
   b.spikes(33, 1.5, 2);
 
-  // Pad into elevated platform
+  // Pad into elevated platform (exact parabolic arc landing)
   b.pad(34, 1, 0);
   b.spikes(34, 1, 4, 0, 1.2);
-  b.block(34, 2.25, 5, 1, 3);
+  b.block(34, 1.85, 5, 1, 3);
   b.spikes(35, 3.5, 1);
 
   // Sawblade rhythm + clean approach to CP3
@@ -109,12 +107,12 @@ function buildLevel1(): LevelDefinition {
   b.spikes(41, 2.5, 2);
 
   // Staircase into elevated Pad launch onto a high skybridge
-  b.block(42, 1.5, 2, 1, 0);
-  b.block(42, 2.65, 2, 1, 1);
-  b.pad(42, 2.65, 2, 1); // Sits directly on top of the 2nd tile of the y=1 block
-  b.spikes(42, 2.65, 5, 0, 0.2);
-  b.block(43, 0.1, 6, 1, 4);
-  b.ceilingSpike(43, 1.3, 2, 7.6);
+  b.block(42, 0.8, 4, 1, 0);
+  b.block(42, 2.2, 4, 1, 1);
+  b.pad(42, 2.2, 2, 3); // Sits directly on top of the 4th tile of the y=1 block
+  b.spikes(42, 2.2, 5, 0);
+  b.block(42, 3.1, 6, 1, 4, 3);
+  b.ceilingSpike(43, 0.4, 2, 7.6);
 
   // Fast cyber-hop corridor
   b.saw(45, 2.5, 0);
@@ -122,13 +120,13 @@ function buildLevel1(): LevelDefinition {
   b.saw(47, 0.5, 0);
 
   // Orb gap combo
-  b.orbGap(48, 0);
-  b.spikes(49, 3.2, 2);
+  b.orbGap(47, 3);
+  b.spikes(49, 2.5, 2);
 
   // Final Overclock staircase into CP4
-  b.block(50, 1.5, 2, 1, 0);
-  b.block(50, 2.7, 3, 1, 1);
-  b.spikes(50, 2.7, 2, 0, 0.3);
+  b.block(50, 0.8, 4, 1, 0);
+  b.block(50, 2.2, 4, 1, 1);
+  b.spikes(50, 2.2, 4, 0);
   // Bars 51.3–53.5: Safe runway around Checkpoint 4 (Bar 52)
 
   // =========================================================================
