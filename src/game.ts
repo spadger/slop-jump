@@ -47,6 +47,8 @@ const REWIND_BASE_SPEED = 2800; // px/sec fast scroll-back speed (~6.7x forward 
 const MAX_REWIND_SECONDS = 4.0;
 const CHECKPOINT_HOLD_SECONDS = 1.0;
 const FINISH_ANIM_SECONDS = 2.35;
+const GRAVITY_FLIP_SPIN_RAD = Math.PI * 3; // 540 degrees (1.5 full turns)
+const GRAVITY_FLIP_SPIN_SECONDS = 0.5; // 500 ms spin duration
 
 type RewindPhase = 'none' | 'impact' | 'rewinding' | 'hold';
 
@@ -301,12 +303,14 @@ export class PulseVectorGame {
   ): PlayerState {
     const spawnY = spawnYOverride ?? this.getSpawnY();
     const gravityDirection = spawnGravityOverride ?? this.getSpawnGravityDirection();
+    const isFlipMode = this.level.flightConfig?.controlMode === 'gravity-flip';
+    const initialSpin = isFlipMode && gravityDirection === -1 ? Math.PI : 0;
     return {
       x: spawnX,
       y: spawnY,
       vy: 0,
       size: PLAYER_SIZE,
-      rotation: 0,
+      rotation: initialSpin,
       grounded: spawnY <= 0,
       alive: true,
       coyoteTimer: 0,
@@ -317,6 +321,10 @@ export class PulseVectorGame {
       thrusterPower: 0,
       gravityDirection,
       flipFlash: 0,
+      flipSpinAngle: initialSpin,
+      flipSpinStart: initialSpin,
+      flipSpinTarget: initialSpin,
+      flipSpinElapsed: GRAVITY_FLIP_SPIN_SECONDS,
       trail: [],
     };
   }
@@ -1172,6 +1180,14 @@ export class PulseVectorGame {
           p.vy *= brake;
         }
         p.flipFlash = 1;
+        // Spin 540 degrees (1.5 turns) over 500 ms so the cube physically rotates upright <-> upside-down
+        p.flipSpinStart = p.flipSpinAngle;
+        const approxTarget = p.flipSpinAngle + GRAVITY_FLIP_SPIN_RAD;
+        const parityOffset = p.gravityDirection === -1 ? Math.PI : 0;
+        const fullTurns = Math.round((approxTarget - parityOffset) / (Math.PI * 2));
+        p.flipSpinTarget = parityOffset + fullTurns * Math.PI * 2;
+        p.flipSpinElapsed = 0;
+
         this.audio.playGravityFlip(p.gravityDirection);
         this.particles.emitPolarityFlip(p.x + p.size * 0.5, p.y + p.size * 0.5, p.gravityDirection);
       }
@@ -1233,9 +1249,26 @@ export class PulseVectorGame {
       return;
     }
 
-    // 4. Responsive flight pitch tilt (nose up when climbing, nose down when diving)
-    const targetRot = Math.max(-0.42, Math.min(0.42, -Math.atan2(p.vy, this.level.speed) * 0.85));
-    p.rotation += (targetRot - p.rotation) * Math.min(1, dt * 14);
+    // 4. Responsive flight pitch tilt (+ 540-deg / 500ms spin on gravity flips in Level 4!)
+    const targetTilt = Math.max(-0.42, Math.min(0.42, -Math.atan2(p.vy, this.level.speed) * 0.85));
+    if (isFlipMode) {
+      if (p.flipSpinElapsed < GRAVITY_FLIP_SPIN_SECONDS) {
+        p.flipSpinElapsed = Math.min(GRAVITY_FLIP_SPIN_SECONDS, p.flipSpinElapsed + dt);
+        const rawT = p.flipSpinElapsed / GRAVITY_FLIP_SPIN_SECONDS;
+        const eased = 1 - Math.pow(1 - rawT, 3); // snappy easeOutCubic whip into clean orientation
+        p.flipSpinAngle = p.flipSpinStart + (p.flipSpinTarget - p.flipSpinStart) * eased;
+      } else {
+        p.flipSpinAngle = p.flipSpinTarget;
+      }
+      const desiredRot = p.flipSpinAngle + targetTilt;
+      if (p.flipSpinElapsed < GRAVITY_FLIP_SPIN_SECONDS) {
+        p.rotation = desiredRot;
+      } else {
+        p.rotation += (desiredRot - p.rotation) * Math.min(1, dt * 14);
+      }
+    } else {
+      p.rotation += (targetTilt - p.rotation) * Math.min(1, dt * 14);
+    }
 
     // 5. Motion trail & booster/polarity particles
     this.trailTimer += dt;
@@ -1756,6 +1789,7 @@ export class PulseVectorGame {
           alive: this.player.alive,
           thrusterActive: this.player.thrusterActive,
           gravityDirection: this.player.gravityDirection,
+          flipSpinDeg: Math.round((this.player.flipSpinAngle * 180) / Math.PI),
         },
         lives: this.lives,
         maxLives: this.level.maxLives,

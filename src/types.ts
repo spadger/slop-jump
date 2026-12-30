@@ -147,6 +147,11 @@ export interface PlayerState {
   gravityDirection: 1 | -1;
   /** Smooth 1..0 pulse timer fired when the player inverts gravity */
   flipFlash: number;
+  /** Active 540-degree / 500ms gravity-flip spin state (radians) */
+  flipSpinAngle: number;
+  flipSpinStart: number;
+  flipSpinTarget: number;
+  flipSpinElapsed: number;
   trail: TrailPoint[];
 }
 

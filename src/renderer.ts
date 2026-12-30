@@ -2130,9 +2130,12 @@ export class GameRenderer {
       ctx.globalAlpha = 0.78;
     }
 
-    // Subtle squash & stretch on landing (runner mode) + vertical flip when gravity is upside down
+    // Subtle squash & stretch on landing (runner mode) + vertical flip in static inverted flight (Level 3).
+    // In gravity-flip mode (Level 4), the 540-deg rotation itself turns the sprite upright <-> upside-down!
     const sx = (isFlight ? 1 : 1 + player.squash * 0.16) * finishScale;
-    const sy = (isFlight ? (gravityDirection === -1 ? -1 : 1) : 1 - player.squash * 0.16) * finishScale;
+    const sy =
+      (isFlight ? (!isFlipMode && gravityDirection === -1 ? -1 : 1) : 1 - player.squash * 0.16) *
+      finishScale;
     ctx.rotate(player.rotation);
     ctx.scale(sx, sy);
 
