@@ -302,6 +302,97 @@ export class LevelBuilder {
     return this;
   }
 
+  /**
+   * Static Flappy-style vertical flight gate: lower pillar rising from floor (y = 0)
+   * and upper pillar dropping from ceilingTiles, leaving a clean opening of gapHeightTiles.
+   */
+  flightGate(
+    bar: number,
+    beat: number,
+    gapBottomTiles: number,
+    gapHeightTiles: number,
+    ceilingTiles = 9,
+    widthTiles = 1.5,
+  ): this {
+    const x = this.xAt(bar, beat);
+    const w = Math.round(widthTiles * TILE);
+    if (gapBottomTiles > 0) {
+      this.obstacles.push({
+        id: this.nextId++,
+        type: 'block',
+        x,
+        y: 0,
+        w,
+        h: Math.round(gapBottomTiles * TILE),
+      });
+    }
+    const topStartTiles = gapBottomTiles + gapHeightTiles;
+    const topHeightTiles = ceilingTiles - topStartTiles;
+    if (topHeightTiles > 0) {
+      this.obstacles.push({
+        id: this.nextId++,
+        type: 'block',
+        x,
+        y: Math.round(topStartTiles * TILE),
+        w,
+        h: Math.round(topHeightTiles * TILE),
+      });
+    }
+    return this;
+  }
+
+  /** Standalone lower flight pillar rising from floor */
+  floorPillar(bar: number, beat: number, heightTiles: number, widthTiles = 1.5): this {
+    this.obstacles.push({
+      id: this.nextId++,
+      type: 'block',
+      x: this.xAt(bar, beat),
+      y: 0,
+      w: Math.round(widthTiles * TILE),
+      h: Math.round(heightTiles * TILE),
+    });
+    return this;
+  }
+
+  /** Standalone upper flight pillar hanging from the flight ceiling */
+  ceilingPillar(
+    bar: number,
+    beat: number,
+    dropTiles: number,
+    ceilingTiles = 9,
+    widthTiles = 1.5,
+  ): this {
+    const y = Math.round((ceilingTiles - dropTiles) * TILE);
+    this.obstacles.push({
+      id: this.nextId++,
+      type: 'block',
+      x: this.xAt(bar, beat),
+      y,
+      w: Math.round(widthTiles * TILE),
+      h: Math.round(dropTiles * TILE),
+    });
+    return this;
+  }
+
+  /** Floating mid-air forge island with clear flight routes above and below */
+  floatingIsland(
+    bar: number,
+    beat: number,
+    tileY: number,
+    widthTiles = 3,
+    heightTiles = 1.75,
+  ): this {
+    this.obstacles.push({
+      id: this.nextId++,
+      type: 'block',
+      x: this.xAt(bar, beat),
+      y: Math.round(tileY * TILE),
+      w: Math.round(widthTiles * TILE),
+      h: Math.round(heightTiles * TILE),
+    });
+    return this;
+  }
+
   build(): { obstacles: Obstacle[]; checkpoints: Checkpoint[] } {
     this.obstacles.sort((a, b) => a.x - b.x);
     this.checkpoints.sort((a, b) => a.x - b.x);

@@ -22,9 +22,10 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 - `src/audio.ts` — Procedural Web Audio API 128 BPM cyber-synth sequencer + SFX engine. Musical sections align to the active level's `zoneStartBars`.
 - `src/particles.ts` — Object-pooled particle system (340 slots, zero GC churn in hot loop).
 - `src/storage.ts` — Browser `localStorage` persistence (`pulse_vector_progress_v1`) wrapped in `try/catch` with an automatic in-memory fallback.
-- `src/levels/builder.ts` — Beat-based `LevelBuilder` DSL and composite obstacle primitives.
-- `src/levels/level1.ts` — Level 1 (`01 // NEON CIRCUIT`, 48 bars / 90.0 s at 128 BPM).
-- `src/levels/index.ts` — Multi-level registry (`LEVELS`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
+- `src/levels/builder.ts` — Beat-based `LevelBuilder` DSL and composite obstacle primitives (runner + flight gates/pillars/islands).
+- `src/levels/level1.ts` — Level 1 (`01 // NEON CIRCUIT`, runner mode, 48 bars / 90.0 s at 128 BPM, 4 checkpoints).
+- `src/levels/level2.ts` — Level 2 (`02 // SOLAR FORGE`, hold-to-thrust flight mode, 30 bars / 60.0 s at 120 BPM, 0 checkpoints).
+- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
 - `public/assets/` — Splash art (`title-hero.png`, `victory-hero.png`).
 
 ## Gameplay Rules (Preserve Unless Explicitly Changed)
@@ -65,9 +66,20 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 ## Level 1 Current Summary
 
 - **File:** `src/levels/level1.ts` (`01 // NEON CIRCUIT`)
+- **Mode / Theme / Track:** `runner` · `neon-circuit` · 128 BPM A-minor cyber-synth
 - **Duration:** `90.0` seconds (`48` bars at 128 BPM, `37,800` px)
 - **Checkpoints:** Bars `9`, `19`, `29`, `39` (19%, 40%, 60%, 81%)
 - **Inventory:** 302 obstacle entities total — including 5 standalone unassisted 3-spike jumps (1 per section), 5 hold-to-climb ramps (3-, 4-, 4-, 5-, and 4-ledge), 1 single trap pad, 2 double-pad trap pairs, and 3 timed multi-pad trap sequences (3-, 4-, and 3-pad).
+
+## Level 2 Current Summary
+
+- **File:** `src/levels/level2.ts` (`02 // SOLAR FORGE`)
+- **Mode / Theme / Track:** `flight` (hold-to-thrust) · `solar-forge` (molten amber/copper/obsidian industrial megastructures, rising embers, rotating solar reactor sun, riveted ceiling rail) · 120 BPM D-minor industrial cyber-synth
+- **Duration:** `60.0` seconds (`30` bars at 120 BPM, `22,800` px at `380` px/s)
+- **Checkpoints:** `0` checkpoints (introductory 1-minute flight level; obstacle hits rewind to `x = 0` using the same max-4 s scroll-back + backwards D-minor music + 1 s hold)
+- **Flight physics (`FIXED_DT = 1/120` s):** `FLIGHT_GRAVITY = 1050` px/s², `FLIGHT_THRUST_ACCEL = 2200` px/s² (`+1150` net climb while Space is held), vertical speed clamped to `[-340, +340]` px/s, corridor height `396` px (`9` tiles). Floor and ceiling rails are safe to graze; all static forge pillars use a `6` px forgiveness inset and cost 1 life on contact.
+- **Booster visuals & audio:** Holding Space fires a flickering solar-orange/gold/white plasma flame + ember particles directly underneath the cube's under-mounted thruster nozzle along with a smooth booster jet hum (`audio.setThrusterActive`).
+- **Course:** 100% static introductory obstacles (no moving obstacles) — open 5.5 s take-off runway, single pillars, wide 4.5–3.75 tile Flappy-style gates, gentle ascending/descending waves, mid-air choice islands, and a wide steady-hover plasma conduit tunnel.
 
 ## Testing & Verification
 

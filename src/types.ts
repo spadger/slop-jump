@@ -1,5 +1,11 @@
 export type GameScreen = 'welcome' | 'playing' | 'paused' | 'respawning' | 'victory';
 
+export type LevelMode = 'runner' | 'flight';
+
+export type WorldTheme = 'neon-circuit' | 'solar-forge';
+
+export type MusicTrackId = 'neon-circuit' | 'solar-forge';
+
 export type ObstacleType = 'spike' | 'block' | 'pad' | 'orb' | 'saw' | 'ceiling_spike';
 
 export interface Obstacle {
@@ -41,10 +47,18 @@ export interface LevelDefinition {
   name: string;
   subtitle: string;
   difficulty: string;
+  /** Gameplay mode: ground runner (Level 1) or hold-to-thrust flight (Level 2) */
+  mode?: LevelMode;
+  /** Visual world theme rendered behind and around the level */
+  worldTheme?: WorldTheme;
+  /** Procedural cyber-synth music track identifier */
+  musicTrack?: MusicTrackId;
+  /** Optional ceiling height in world pixels above ground (used in flight mode) */
+  ceilingHeightPx?: number;
   bpm: number;
   /** Horizontal scroll speed in px/sec */
   speed: number;
-  /** Total level duration in seconds (~120s) */
+  /** Total level duration in seconds */
   durationSeconds: number;
   /** Total level length in pixels (speed * durationSeconds) */
   lengthPx: number;
@@ -75,6 +89,10 @@ export interface PlayerState {
   jumpBufferTimer: number;
   squash: number;
   respawnFlash: number;
+  /** True while holding Space in flight mode to fire the underside booster */
+  thrusterActive: boolean;
+  /** Smooth 0..1 intensity for rendering the underside booster flame */
+  thrusterPower: number;
   trail: TrailPoint[];
 }
 

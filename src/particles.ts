@@ -79,6 +79,23 @@ export class ParticlePool {
     );
   }
 
+  emitThrusterFlame(x: number, y: number): void {
+    const palette = ['#fff6cc', '#ffd166', '#ff9f1c', '#ff5722'];
+    for (let i = 0; i < 2; i++) {
+      const color = palette[Math.floor(Math.random() * palette.length)];
+      this.spawn(
+        x + (Math.random() - 0.5) * 10,
+        y - 2,
+        -120 - Math.random() * 140,
+        -150 - Math.random() * 180,
+        3.5 + Math.random() * 3.5,
+        color,
+        0.16 + Math.random() * 0.14,
+        -180,
+      );
+    }
+  }
+
   emitJumpBurst(x: number, y: number, color: string): void {
     for (let i = 0; i < 9; i++) {
       this.spawn(

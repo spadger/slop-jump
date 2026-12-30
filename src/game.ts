@@ -28,6 +28,13 @@ const PLAYER_SIZE = 40;
 const COYOTE_TIME = 0.065;
 const JUMP_BUFFER_TIME = 0.095;
 const ROTATION_SPEED = (Math.PI / 2) / 0.285; // ~180 deg per full flat jump
+
+// Hold-to-thrust flight physics (Level 2 — Solar Forge)
+const FLIGHT_GRAVITY = 1050; // px/sec^2 downward pull when booster is off
+const FLIGHT_THRUST_ACCEL = 2200; // px/sec^2 upward booster force (+1150 net climb)
+const FLIGHT_MAX_VY_UP = 340;
+const FLIGHT_MAX_VY_DOWN = -340;
+
 const IMPACT_PAUSE_SECONDS = 0.28;
 const REWIND_BASE_SPEED = 2800; // px/sec fast scroll-back speed (~6.7x forward speed)
 const MAX_REWIND_SECONDS = 4.0;
@@ -245,6 +252,8 @@ export class PulseVectorGame {
       jumpBufferTimer: 0,
       squash: 0,
       respawnFlash: 0,
+      thrusterActive: false,
+      thrusterPower: 0,
       trail: [],
     };
   }
@@ -455,10 +464,14 @@ export class PulseVectorGame {
             ? 'CURRENT LEVEL'
             : 'LOCKED';
 
+      const cpLabel =
+        lvl.checkpoints.length === 0
+          ? 'No checkpoints'
+          : `${lvl.checkpoints.length} ${lvl.checkpoints.length === 1 ? 'checkpoint' : 'checkpoints'}`;
       const bestStats =
         availability === 'completed' && bestLives !== undefined
           ? `Best: 100% · ${bestLives}/${lvl.maxLives} lives left`
-          : `Best: ${bestPct}% · ${lvl.checkpoints.length} checkpoints · ${formatTime(lvl.durationSeconds)}`;
+          : `Best: ${bestPct}% · ${cpLabel} · ${formatTime(lvl.durationSeconds)}`;
 
       btn.innerHTML = `
         <div class="level-card-top">
@@ -523,7 +536,12 @@ export class PulseVectorGame {
 
     this.setupHudForLevel();
     this.updateHud();
-    this.audio.startMusic(this.level.bpm, 0, this.getZoneStartBars());
+    this.audio.startMusic(
+      this.level.bpm,
+      0,
+      this.getZoneStartBars(),
+      this.level.musicTrack ?? 'neon-circuit',
+    );
   }
 
   private getZoneStartBars(): number[] {
@@ -610,7 +628,12 @@ export class PulseVectorGame {
       return;
     }
     this.screen = 'playing';
-    this.audio.startMusic(this.level.bpm, this.player.x / this.level.speed, this.getZoneStartBars());
+    this.audio.startMusic(
+      this.level.bpm,
+      this.player.x / this.level.speed,
+      this.getZoneStartBars(),
+      this.level.musicTrack ?? 'neon-circuit',
+    );
   }
 
   private returnToWelcome(): void {
@@ -742,6 +765,11 @@ export class PulseVectorGame {
     }
 
     // Active Gameplay ('playing')
+    if (this.level.mode === 'flight') {
+      this.stepFlightGameplay(dt);
+      return;
+    }
+
     const p = this.player;
     const prevY = p.y;
     const wasGrounded = p.grounded;
@@ -852,6 +880,98 @@ export class PulseVectorGame {
     this.jumpJustPressed = false;
   }
 
+  /**
+   * Hold-to-thrust cyber flight loop (Level 2 — Solar Forge).
+   * Holding Space fires the underside booster jet to climb; releasing lets gravity descend.
+   * Floor (y = 0) and overhead forge ceiling rail are safe to graze; all forge pillars are lethal.
+   */
+  private stepFlightGameplay(dt: number): void {
+    const p = this.player;
+    const prevY = p.y;
+    const ceilingY = (this.level.ceilingHeightPx ?? 396) - p.size;
+
+    if (p.respawnFlash > 0) {
+      p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
+    }
+
+    // 1. Hold-to-thrust booster acceleration
+    const thrusting = this.jumpHeld;
+    p.thrusterActive = thrusting;
+    if (thrusting) {
+      p.thrusterPower = Math.min(1, p.thrusterPower + dt * 16);
+      p.vy += (FLIGHT_THRUST_ACCEL - FLIGHT_GRAVITY) * dt;
+    } else {
+      p.thrusterPower = Math.max(0, p.thrusterPower - dt * 12);
+      p.vy -= FLIGHT_GRAVITY * dt;
+    }
+    p.vy = Math.max(FLIGHT_MAX_VY_DOWN, Math.min(FLIGHT_MAX_VY_UP, p.vy));
+    this.audio.setThrusterActive(thrusting);
+
+    // 2. Integrate horizontal & vertical flight position
+    p.x += this.level.speed * dt;
+    p.y += p.vy * dt;
+
+    // Safe floor and overhead ceiling rail clamps
+    p.grounded = false;
+    if (p.y <= 0) {
+      p.y = 0;
+      if (p.vy < 0) p.vy = 0;
+      p.grounded = true;
+    } else if (p.y >= ceilingY) {
+      p.y = ceilingY;
+      if (p.vy > 0) p.vy = 0;
+    }
+
+    // 3. Static obstacle collision check
+    const crashed = this.resolveObstacles(prevY);
+    if (crashed) {
+      this.jumpJustPressed = false;
+      return;
+    }
+
+    // 4. Responsive flight pitch tilt (nose up when climbing, nose down when diving)
+    const targetRot = Math.max(-0.42, Math.min(0.42, -Math.atan2(p.vy, this.level.speed) * 0.85));
+    p.rotation += (targetRot - p.rotation) * Math.min(1, dt * 14);
+
+    // 5. Motion trail & underneath booster flame particles
+    this.trailTimer += dt;
+    if (this.trailTimer >= 0.022) {
+      this.trailTimer = 0;
+      p.trail.push({ x: p.x, y: p.y, alpha: 1 });
+      if (p.trail.length > 14) p.trail.shift();
+      if (thrusting) {
+        this.particles.emitThrusterFlame(p.x + p.size * 0.5, p.y - 2);
+      }
+    }
+
+    // 6. Rock-steady flight camera showing both floor and ceiling rails
+    this.cameraX = p.x - this.getPlayerLeadOffset();
+    this.cameraYOffset = 0;
+
+    // 7. Checkpoints (if any are configured on a flight level)
+    for (const cp of this.level.checkpoints) {
+      if (!cp.activated && p.x >= cp.x) {
+        cp.activated = true;
+        this.activeCheckpointIndex = cp.index;
+        this.recordBestProgress();
+        this.audio.playCheckpoint();
+        this.particles.emitCheckpointBurst(cp.x, 0);
+        this.showToast(`CHECKPOINT ${cp.index + 1} REACHED`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
+      }
+    }
+
+    // 8. Beat pulse & HUD update
+    this.audio.updateVisualPulse(dt, p.x / this.level.speed, true);
+    this.updateHud();
+
+    // 9. Finish Portal check
+    if (p.x >= this.level.lengthPx) {
+      this.completeLevel();
+    }
+
+    this.jumpJustPressed = false;
+  }
+
   private resolveObstacles(prevY: number): boolean {
     const p = this.player;
     const pLeft = p.x;
@@ -866,6 +986,27 @@ export class PulseVectorGame {
       if (obs.x > pRight + 20) break;
 
       if (obs.type === 'block') {
+        if (this.level.mode === 'flight') {
+          // In flight mode, forge pillars act like Flappy Bird barriers (generous 6px hitbox forgiveness)
+          const inset = 6;
+          if (
+            this.aabbOverlap(
+              pLeft + inset,
+              pBottom + inset,
+              pRight - inset,
+              pTop - inset,
+              obs.x,
+              obs.y,
+              obs.x + obs.w,
+              obs.y + obs.h,
+            )
+          ) {
+            this.handleObstacleHit();
+            return true;
+          }
+          continue;
+        }
+
         const overlapsX = pRight > obs.x + 3 && pLeft < obs.x + obs.w - 3;
         if (!overlapsX) continue;
 
@@ -1134,7 +1275,12 @@ export class PulseVectorGame {
     this.jumpJustPressed = false;
     this.screen = 'playing';
     this.hideToast();
-    this.audio.startMusic(this.level.bpm, this.player.x / this.level.speed, this.getZoneStartBars());
+    this.audio.startMusic(
+      this.level.bpm,
+      this.player.x / this.level.speed,
+      this.getZoneStartBars(),
+      this.level.musicTrack ?? 'neon-circuit',
+    );
   }
 
   // ==================== RENDER & MAIN LOOP ====================
@@ -1228,6 +1374,8 @@ export class PulseVectorGame {
         level: {
           id: this.level.id,
           name: this.level.name,
+          mode: this.level.mode ?? 'runner',
+          worldTheme: this.level.worldTheme ?? 'neon-circuit',
           durationSeconds: this.level.durationSeconds,
           lengthPx: this.level.lengthPx,
           bpm: this.level.bpm,
@@ -1238,6 +1386,7 @@ export class PulseVectorGame {
           vy: Math.round(this.player.vy),
           grounded: this.player.grounded,
           alive: this.player.alive,
+          thrusterActive: this.player.thrusterActive,
         },
         lives: this.lives,
         maxLives: this.level.maxLives,

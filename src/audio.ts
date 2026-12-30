@@ -1,10 +1,13 @@
 // Procedural Futuristic Cyber-Synth Sequencer & SFX Engine (Web Audio API)
 
+import type { MusicTrackId } from './types';
+
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-// Progression A (Bars 0–38 & 52–63): Am -> F -> C -> G (4 bars per cycle)
+// ---------- TRACK 1: NEON CIRCUIT (128 BPM, A Minor) ----------
+// Progression A: Am -> F -> C -> G (4 bars per cycle)
 const PROG_A = [
   { root: 45, chord: [57, 60, 64, 69] }, // Am
   { root: 41, chord: [53, 57, 60, 65] }, // F
@@ -12,7 +15,7 @@ const PROG_A = [
   { root: 43, chord: [55, 59, 62, 67] }, // G
 ];
 
-// Progression B (Zone 4, Bars 39–51): Dm -> F -> Am -> E (high-energy lift)
+// Progression B (Zone 4 high-energy lift): Dm -> F -> Am -> E
 const PROG_B = [
   { root: 38, chord: [50, 53, 57, 62] }, // Dm
   { root: 41, chord: [53, 57, 60, 65] }, // F
@@ -36,6 +39,37 @@ const LEAD_ZONE_5: Array<number | null> = [
 
 const ARP_ORDER = [0, 1, 2, 3, 2, 1, 3, 2, 0, 2, 3, 1, 2, 3, 1, 0];
 
+// ---------- TRACK 2: SOLAR FORGE (120 BPM, D Minor Industrial Flight Synth) ----------
+// Progression A (Zones 1 & 3): Dm -> Bb -> C -> Am
+const SOLAR_PROG_A = [
+  { root: 38, chord: [50, 53, 57, 62] }, // Dm
+  { root: 34, chord: [46, 50, 53, 58] }, // Bb
+  { root: 36, chord: [48, 52, 55, 60] }, // C
+  { root: 33, chord: [45, 48, 52, 57] }, // Am
+];
+
+// Progression B (Zone 2 Plasma Conduit lift): Gm -> Bb -> C -> A
+const SOLAR_PROG_B = [
+  { root: 43, chord: [55, 58, 62, 67] }, // Gm
+  { root: 34, chord: [46, 50, 53, 58] }, // Bb
+  { root: 36, chord: [48, 52, 55, 60] }, // C
+  { root: 33, chord: [45, 49, 52, 57] }, // A
+];
+
+const SOLAR_ARP_ORDER = [0, 2, 1, 3, 0, 3, 2, 1, 0, 2, 3, 2, 1, 3, 2, 0];
+const SOLAR_BASS_STEPS = new Set([0, 2, 3, 6, 8, 10, 11, 14]);
+
+// Soaring industrial flight synth lead lines in D minor
+const SOLAR_LEAD_1: Array<number | null> = [
+  74, null, null, 77, 79, null, 77, null, 74, null, 72, null, 74, null, null, null,
+];
+const SOLAR_LEAD_2: Array<number | null> = [
+  81, null, 79, null, 77, null, 79, 81, 86, null, 84, null, 81, null, 79, null,
+];
+const SOLAR_LEAD_3: Array<number | null> = [
+  86, null, 81, 86, 89, null, 86, 84, 81, null, 84, 86, 81, null, 77, null,
+];
+
 export class CyberAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -47,6 +81,7 @@ export class CyberAudioEngine {
   private muted = false;
   private playing = false;
   private bpm = 128;
+  private musicTrack: MusicTrackId = 'neon-circuit';
   private zoneStartBars: number[] = [0, 9, 19, 29, 39];
   private currentStep = 0; // 16th-note step index
   private nextStepTime = 0;
@@ -62,6 +97,12 @@ export class CyberAudioEngine {
   private rewindStepInterval = 0.045;
   private rewindWhirOsc: OscillatorNode | null = null;
   private rewindWhirGain: GainNode | null = null;
+
+  // Continuous flight booster jet SFX state
+  private thrusterOn = false;
+  private thrusterNoiseSrc: AudioBufferSourceNode | null = null;
+  private thrusterSubOsc: OscillatorNode | null = null;
+  private thrusterGain: GainNode | null = null;
 
   private muteListeners: Array<(muted: boolean) => void> = [];
 
@@ -171,9 +212,15 @@ export class CyberAudioEngine {
     return this.muted;
   }
 
-  startMusic(bpm: number, startSeconds = 0, zoneStartBars?: number[]): void {
+  startMusic(
+    bpm: number,
+    startSeconds = 0,
+    zoneStartBars?: number[],
+    track: MusicTrackId = 'neon-circuit',
+  ): void {
     this.stopRewindMusic();
     this.bpm = bpm;
+    this.musicTrack = track;
     if (zoneStartBars && zoneStartBars.length > 0) {
       this.zoneStartBars = zoneStartBars;
     }
@@ -208,6 +255,78 @@ export class CyberAudioEngine {
       this.schedulerId = null;
     }
     this.stopRewindMusic();
+    this.setThrusterActive(false);
+  }
+
+  /** Smoothly engages or releases the warm plasma booster jet hum while flying */
+  setThrusterActive(active: boolean): void {
+    if (active === this.thrusterOn) return;
+    this.thrusterOn = active;
+
+    if (!active) {
+      if (this.ctx && this.thrusterGain) {
+        const now = this.ctx.currentTime;
+        try {
+          this.thrusterGain.gain.cancelScheduledValues(now);
+          this.thrusterGain.gain.setTargetAtTime(0.0001, now, 0.025);
+          this.thrusterNoiseSrc?.stop(now + 0.1);
+          this.thrusterSubOsc?.stop(now + 0.1);
+        } catch {
+          // Already stopped
+        }
+      }
+      this.thrusterNoiseSrc = null;
+      this.thrusterSubOsc = null;
+      this.thrusterGain = null;
+      return;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || !this.noiseBuffer) {
+      this.thrusterOn = false;
+      return;
+    }
+
+    try {
+      const now = ctx.currentTime;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.16, now + 0.045);
+
+      // Filtered plasma jet hiss
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      noise.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(680, now);
+      bp.Q.value = 1.1;
+      noise.connect(bp);
+      bp.connect(gain);
+
+      // Warm copper-forge low harmonic purr
+      const sub = ctx.createOscillator();
+      sub.type = 'sawtooth';
+      sub.frequency.setValueAtTime(88, now);
+      const subLp = ctx.createBiquadFilter();
+      subLp.type = 'lowpass';
+      subLp.frequency.setValueAtTime(240, now);
+      const subGain = ctx.createGain();
+      subGain.gain.value = 0.42;
+      sub.connect(subLp);
+      subLp.connect(subGain);
+      subGain.connect(gain);
+
+      gain.connect(this.sfxBus);
+      noise.start(now);
+      sub.start(now);
+
+      this.thrusterNoiseSrc = noise;
+      this.thrusterSubOsc = sub;
+      this.thrusterGain = gain;
+    } catch {
+      this.thrusterOn = false;
+    }
   }
 
   /**
@@ -299,22 +418,34 @@ export class CyberAudioEngine {
     for (let i = 0; i < this.zoneStartBars.length; i++) {
       if (bar >= this.zoneStartBars[i]) zoneIndex = i;
     }
-    zoneIndex = Math.min(4, zoneIndex);
-    const prog = zoneIndex === 3 ? PROG_B : PROG_A;
+
+    const isSolar = this.musicTrack === 'solar-forge';
+    const prog = isSolar
+      ? zoneIndex === 1
+        ? SOLAR_PROG_B
+        : SOLAR_PROG_A
+      : zoneIndex === 3
+        ? PROG_B
+        : PROG_A;
     const chordObj = prog[bar % prog.length];
 
     // Pick actual song note (lead if present, otherwise arp) pitched slightly up for fast-rewind tape feel
-    const arpIdx = ARP_ORDER[stepInBar];
-    const leadPattern =
-      zoneIndex === 1
-        ? LEAD_ZONE_2
-        : zoneIndex === 2
-          ? LEAD_ZONE_3
-          : zoneIndex === 3
-            ? LEAD_ZONE_4
-            : zoneIndex === 4
-              ? LEAD_ZONE_5
-              : null;
+    const arpIdx = (isSolar ? SOLAR_ARP_ORDER : ARP_ORDER)[stepInBar];
+    let leadPattern: Array<number | null> | null = null;
+    if (isSolar) {
+      leadPattern = zoneIndex === 0 ? SOLAR_LEAD_1 : zoneIndex === 1 ? SOLAR_LEAD_2 : SOLAR_LEAD_3;
+    } else {
+      leadPattern =
+        zoneIndex === 1
+          ? LEAD_ZONE_2
+          : zoneIndex === 2
+            ? LEAD_ZONE_3
+            : zoneIndex === 3
+              ? LEAD_ZONE_4
+              : zoneIndex >= 4
+                ? LEAD_ZONE_5
+                : null;
+    }
     const midi = (leadPattern && leadPattern[stepInBar] !== null ? leadPattern[stepInBar]! : chordObj.chord[arpIdx] + 12) + 3;
 
     // Reverse-tape envelope: swell exponentially UP to peak, then sharp cutoff!
@@ -405,6 +536,11 @@ export class CyberAudioEngine {
   private scheduleStep(step: number, time: number, stepDur: number): void {
     if (!this.ctx || !this.musicBus) return;
 
+    if (this.musicTrack === 'solar-forge') {
+      this.scheduleSolarForgeStep(step, time, stepDur);
+      return;
+    }
+
     const bar = Math.floor(step / 16);
     const stepInBar = step % 16;
 
@@ -473,6 +609,79 @@ export class CyberAudioEngine {
     // 7. Shimmering Cyber Pad swell on bar boundaries of each 4-bar phrase
     if (stepInBar === 0 && bar % 2 === 0) {
       this.triggerPadChord(time, [chordObj.chord[0], chordObj.chord[2]], stepDur * 15, 0.06);
+    }
+  }
+
+  /**
+   * Level 2 distinct cyber-synth track: 120 BPM D-minor Solar Forge industrial flight groove.
+   * Same futuristic synthwave DNA as Level 1, with a heavier syncopated bassline,
+   * shimmering brassy pads, and soaring mid-tempo melodic flight hooks.
+   */
+  private scheduleSolarForgeStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(2, zoneIndex);
+
+    const prog = zoneIndex === 1 ? SOLAR_PROG_B : SOLAR_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Punchy mid-tempo kick: 4-on-the-floor + syncopated industrial ghost kick on step 10 in Zone 2–3
+    if (stepInBar % 4 === 0 || (zoneIndex >= 1 && stepInBar === 10 && bar % 2 === 1)) {
+      this.triggerKick(time, zoneIndex >= 2 ? 0.56 : 0.5);
+    }
+
+    // 2. Heavy cyber snare on beats 2 & 4 (kicks in from Bar 2 so the flight grooves right away)
+    if (bar >= 2 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 1 ? 0.3 : 0.23);
+    }
+
+    // 3. Crisp metallic hi-hats: rolling offbeats in Zone 1, 16th pulse in Zones 2–3
+    if (zoneIndex === 0) {
+      if (stepInBar % 2 === 0) {
+        this.triggerHat(time, stepInBar % 4 === 2 ? 0.11 : 0.045, stepInBar % 4 === 2 ? 0.065 : 0.03);
+      }
+    } else {
+      const openOffbeat = stepInBar % 4 === 2;
+      this.triggerHat(time, openOffbeat ? 0.13 : 0.05, openOffbeat ? 0.075 : 0.025);
+    }
+
+    // 4. Syncopated Industrial Cyber-Bass (distinct groove from Level 1's straight 8ths)
+    if (SOLAR_BASS_STEPS.has(stepInBar)) {
+      const isOctave = stepInBar === 3 || stepInBar === 11 || stepInBar === 14;
+      const bassMidi = chordObj.root + (isOctave ? 12 : 0);
+      const cutoff = zoneIndex === 2 ? 1700 : zoneIndex === 1 ? 1380 : 1080;
+      this.triggerBass(time, midiToFreq(bassMidi), stepDur * 1.45, cutoff);
+    }
+
+    // 5. Shimmering Solar Arpeggio (alternating 16ths with octave sparkle in Zone 3)
+    const arpIdx = SOLAR_ARP_ORDER[stepInBar];
+    const arpOctave = zoneIndex === 2 && stepInBar % 4 === 3 ? 24 : 12;
+    const arpMidi = chordObj.chord[arpIdx] + arpOctave;
+    this.triggerArp(time, midiToFreq(arpMidi), stepDur * 0.95, zoneIndex === 0 ? 0.1 : 0.125);
+
+    // 6. Soaring Flight Lead Hook across all 3 zones (starts Bar 4 for immediate melody)
+    if (bar >= 4) {
+      const pattern = zoneIndex === 0 ? SOLAR_LEAD_1 : zoneIndex === 1 ? SOLAR_LEAD_2 : SOLAR_LEAD_3;
+      const leadMidi = pattern[stepInBar];
+      if (leadMidi !== null) {
+        const phraseLift = bar % 4 === 3 && stepInBar >= 8 ? 3 : 0;
+        this.triggerLead(time, midiToFreq(leadMidi + phraseLift), stepDur * 2.1, zoneIndex === 2 ? 0.16 : 0.13);
+      }
+    }
+
+    // 7. Warm Solar Forge 3-note chord pad swell on every bar change
+    if (stepInBar === 0) {
+      this.triggerPadChord(
+        time,
+        [chordObj.chord[0], chordObj.chord[1], chordObj.chord[2]],
+        stepDur * 14,
+        0.055,
+      );
     }
   }
 
