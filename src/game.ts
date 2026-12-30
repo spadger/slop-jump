@@ -364,6 +364,16 @@ export class PulseVectorGame {
           return;
         }
 
+        if (
+          e.code === 'Digit2' &&
+          !e.repeat &&
+          (this.screen === 'playing' || this.screen === 'respawning')
+        ) {
+          e.preventDefault();
+          this.nudgeDebugCheckpointBack(0.5);
+          return;
+        }
+
         if (e.code === 'Escape' || e.code === 'KeyP') {
           if (this.screen === 'playing') {
             e.preventDefault();
@@ -714,6 +724,42 @@ export class PulseVectorGame {
     this.particles.emitShockwave(cpX, isFlight ? (cp.spawnY ?? 0) + 20 : 40, '#ffbe0b', 46);
     const pct = Math.floor((cpX / this.level.lengthPx) * 100);
     this.showToast('DEBUG CHECKPOINT SET', `Moved to ${pct}%`, 'checkpoint', 1.4);
+  }
+
+  /**
+   * Debug playtest helper: pressing `2` nudges any deployed debug checkpoint back by `seconds`
+   * (0.5 s = speed * 0.5 px), updating both the world marker, HUD dot, and any active rewind/hold.
+   */
+  private nudgeDebugCheckpointBack(seconds: number): void {
+    const debugIdx = this.getDebugCheckpointIndex();
+    if (debugIdx < 0) return;
+
+    const cp = this.level.checkpoints[debugIdx];
+    const deltaPx = Math.round(this.level.speed * seconds);
+    cp.x = Math.max(0, cp.x - deltaPx);
+    cp.zoneName = this.getCurrentZone(cp.x).name;
+
+    const existingDot = this.hudCheckpointMarkersEl.children[debugIdx] as HTMLElement | undefined;
+    if (existingDot) {
+      const pct = Math.max(0, Math.min(100, (cp.x / this.level.lengthPx) * 100));
+      existingDot.style.left = `${pct.toFixed(2)}%`;
+      existingDot.title = `${cp.label} — ${cp.zoneName}`;
+    }
+
+    if (this.screen === 'respawning' && this.getRespawnCheckpointIndex() === debugIdx) {
+      this.rewindTargetX = cp.x;
+      if (this.rewindPhase === 'hold') {
+        this.player.x = cp.x;
+        this.cameraX = cp.x - this.getPlayerLeadOffset();
+        this.updateHud();
+      }
+    }
+
+    const isFlight = this.level.mode === 'flight';
+    this.audio.playRewindReady();
+    this.particles.emitShockwave(cp.x, isFlight ? (cp.spawnY ?? 0) + 20 : 40, '#ffbe0b', 42);
+    const pct = Math.floor((cp.x / this.level.lengthPx) * 100);
+    this.showToast(`DEBUG CHECKPOINT -${seconds}s`, `Moved to ${pct}%`, 'checkpoint', 1.2);
   }
 
   private renderLifePips(): void {
