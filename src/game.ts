@@ -262,6 +262,21 @@ export class PulseVectorGame {
     return this.level.flightConfig ?? DEFAULT_FLIGHT_CONFIG;
   }
 
+  private getDebugCheckpointIndex(): number {
+    return this.level.checkpoints.findIndex((c) => c.isDebug);
+  }
+
+  /**
+   * Resolves the active respawn checkpoint index.
+   * When a playtest debug checkpoint (`1`) exists, it ALWAYS takes priority over all normal checkpoints.
+   */
+  private getRespawnCheckpointIndex(fullReset = this.pendingFullReset): number {
+    const debugIdx = this.getDebugCheckpointIndex();
+    if (debugIdx >= 0) return debugIdx;
+    if (fullReset) return -1;
+    return this.activeCheckpointIndex;
+  }
+
   private getSpawnY(checkpointIndex = -1): number {
     if (this.level.mode !== 'flight') return 0;
     if (checkpointIndex >= 0) {
@@ -1098,11 +1113,15 @@ export class PulseVectorGame {
     const desiredCamY = p.y > 140 ? (p.y - 140) * 0.65 : 0;
     this.cameraYOffset += (desiredCamY - this.cameraYOffset) * Math.min(1, dt * 6);
 
-    // 8. Checkpoints check
+    // 8. Checkpoints check (crossing window prevents checkpoints behind DBG from re-triggering on spawn;
+    //    debug checkpoint always keeps respawn priority when placed)
+    const hasDebugCp = this.getDebugCheckpointIndex() >= 0;
     for (const cp of this.level.checkpoints) {
-      if (!cp.activated && p.x >= cp.x) {
+      if (!cp.activated && !cp.isDebug && p.x >= cp.x && p.x <= cp.x + 120) {
         cp.activated = true;
-        this.activeCheckpointIndex = cp.index;
+        if (!hasDebugCp) {
+          this.activeCheckpointIndex = cp.index;
+        }
         this.recordBestProgress();
         this.audio.playCheckpoint();
         this.particles.emitCheckpointBurst(cp.x, 0);
@@ -1243,16 +1262,20 @@ export class PulseVectorGame {
     this.cameraX = p.x - this.getPlayerLeadOffset();
     this.cameraYOffset = 0;
 
-    // 7. Checkpoints (supports full-height checkpoints and route-gated [minY, maxY] checkpoints!)
+    // 7. Checkpoints (supports full-height checkpoints and route-gated [minY, maxY] checkpoints;
+    //    crossing window prevents checkpoints behind DBG from re-triggering on spawn, and DBG always keeps priority)
     const pCenterY = p.y + p.size * 0.5;
+    const hasDebugCp = this.getDebugCheckpointIndex() >= 0;
     for (const cp of this.level.checkpoints) {
-      if (cp.activated) continue;
+      if (cp.activated || cp.isDebug) continue;
       const isRouteGated = cp.minY !== undefined && cp.maxY !== undefined;
-      const inX = isRouteGated ? p.x >= cp.x && p.x <= cp.x + 120 : p.x >= cp.x;
+      const inX = p.x >= cp.x && p.x <= cp.x + 120;
       const inY = !isRouteGated || (pCenterY >= cp.minY! && pCenterY <= cp.maxY!);
       if (inX && inY) {
         cp.activated = true;
-        this.activeCheckpointIndex = cp.index;
+        if (!hasDebugCp) {
+          this.activeCheckpointIndex = cp.index;
+        }
         this.recordBestProgress();
         this.audio.playCheckpoint();
         const burstY = isRouteGated ? (cp.minY! + cp.maxY!) * 0.5 - 40 : 0;
@@ -1447,20 +1470,21 @@ export class PulseVectorGame {
     this.rewindElapsed = 0;
     this.holdTimer = 0;
 
+    const debugIdx = this.getDebugCheckpointIndex();
+
     if (this.lives > 0) {
       this.pendingFullReset = false;
-      this.rewindTargetX =
-        this.activeCheckpointIndex >= 0
-          ? this.level.checkpoints[this.activeCheckpointIndex].x
-          : 0;
-      const dist = Math.max(0, this.rewindStartX - this.rewindTargetX);
+      const targetIdx = this.getRespawnCheckpointIndex(false);
+      this.activeCheckpointIndex = targetIdx;
+      this.rewindTargetX = targetIdx >= 0 ? this.level.checkpoints[targetIdx].x : 0;
+      const dist = Math.abs(this.rewindStartX - this.rewindTargetX);
       this.rewindDuration =
         dist < 40 ? 0.15 : Math.min(MAX_REWIND_SECONDS, Math.max(0.4, dist / REWIND_BASE_SPEED));
 
       this.audio.playHit();
       const lifeWord = this.lives === 1 ? 'life' : 'lives';
-      if (this.activeCheckpointIndex >= 0) {
-        const cpLabel = this.level.checkpoints[this.activeCheckpointIndex]?.label ?? `CP ${this.activeCheckpointIndex + 1}`;
+      if (targetIdx >= 0) {
+        const cpLabel = this.level.checkpoints[targetIdx]?.label ?? `CP ${targetIdx + 1}`;
         this.showToast(
           `REWINDING TO ${cpLabel}`,
           `${this.lives} ${lifeWord} remaining`,
@@ -1476,12 +1500,12 @@ export class PulseVectorGame {
         );
       }
     } else {
-      // Ran out of lives: if a debug checkpoint is placed, keep it active and rewind there with 4 fresh lives;
-      // otherwise scroll all the way back to the start of the level (max 4s) and restore all 4 lives.
+      // Ran out of lives: debug checkpoint always takes priority over all normal checkpoints;
+      // if placed, rewind straight to DBG with all 4 lives restored; otherwise rewind to start (x = 0).
       this.pendingFullReset = true;
-      const debugIdx = this.level.checkpoints.findIndex((c) => c.isDebug);
+      this.activeCheckpointIndex = debugIdx >= 0 ? debugIdx : -1;
       this.rewindTargetX = debugIdx >= 0 ? this.level.checkpoints[debugIdx].x : 0;
-      const dist = Math.max(0, Math.abs(this.rewindStartX - this.rewindTargetX));
+      const dist = Math.abs(this.rewindStartX - this.rewindTargetX);
       this.rewindDuration =
         dist < 40 ? 0.2 : Math.min(MAX_REWIND_SECONDS, Math.max(0.5, dist / REWIND_BASE_SPEED));
 
@@ -1516,8 +1540,7 @@ export class PulseVectorGame {
       const rawT = this.rewindDuration > 0 ? this.rewindElapsed / this.rewindDuration : 1;
       const easedT = easeInOutQuad(rawT);
 
-      const debugIdx = this.level.checkpoints.findIndex((c) => c.isDebug);
-      const targetCpIdx = this.pendingFullReset ? (debugIdx >= 0 ? debugIdx : -1) : this.activeCheckpointIndex;
+      const targetCpIdx = this.getRespawnCheckpointIndex();
       const targetY = this.getSpawnY(targetCpIdx);
       this.player.x = this.rewindStartX + (this.rewindTargetX - this.rewindStartX) * easedT;
       this.player.y = this.rewindStartY + (targetY - this.rewindStartY) * easedT;
@@ -1527,7 +1550,7 @@ export class PulseVectorGame {
       this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 10);
 
       // During a 0-lives reset, visibly deactivate standard checkpoints as we scroll back past them
-      // (the debug checkpoint always persists)
+      // (the debug checkpoint always persists and keeps priority)
       if (this.pendingFullReset) {
         for (const cp of this.level.checkpoints) {
           if (!cp.isDebug && cp.activated && this.player.x < cp.x) {
@@ -1559,9 +1582,10 @@ export class PulseVectorGame {
     this.audio.stopRewindMusic();
     this.audio.playRewindReady();
 
+    const debugIdx = this.getDebugCheckpointIndex();
+
     if (this.pendingFullReset) {
       this.lives = this.level.maxLives;
-      const debugIdx = this.level.checkpoints.findIndex((c) => c.isDebug);
       this.activeCheckpointIndex = debugIdx >= 0 ? debugIdx : -1;
       for (const cp of this.level.checkpoints) {
         cp.activated = Boolean(cp.isDebug);
@@ -1578,6 +1602,9 @@ export class PulseVectorGame {
         CHECKPOINT_HOLD_SECONDS,
       );
     } else {
+      if (debugIdx >= 0) {
+        this.activeCheckpointIndex = debugIdx;
+      }
       for (const obs of this.level.obstacles) {
         if (obs.x >= this.rewindTargetX - 40) obs.triggered = false;
       }
