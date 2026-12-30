@@ -42,7 +42,7 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
    - Jump: `Space`, `ArrowUp`, `W`, Left-Click, or Touch (holding auto-jumps on landing).
    - Mute / unmute anywhere: `M` key or HUD / welcome / pause mute button.
    - Pause: `Esc` or `P`. Fullscreen toggle: `F`.
-   - Debug playtest checkpoint: press `1` during active gameplay (`screen === 'playing'`) to drop and immediately activate a checkpoint (`DBG N`) at the player's current `(x, y)` position (marked on the HUD progress bar; subsequent hits rewind straight there).
+   - Debug playtest checkpoint: press `1` during active gameplay (`screen === 'playing'`) to place a single distinct amber-gold debug checkpoint (`DBG`, dashed beam + circular reticle + circular gold HUD dot) at the player's current `(x, y)` position, replacing any previous debug checkpoint. Losing all 4 lives removes the debug checkpoint cleanly.
 5. **Top progress bar:** Displays percentage, elapsed / total time, and 4 checkpoint diamond markers that light up when passed.
 6. **Progress persistence:** Completing a level saves `completedLevels`, `currentLevelId`, `bestProgress`, `bestLivesLeft`, and `muted` to `localStorage`.
 

@@ -856,67 +856,93 @@ export class GameRenderer {
     for (const cp of checkpoints) {
       if (cp.x < viewLeft || cp.x > viewRight) continue;
       const sx = cp.x - cameraX;
-      const color = cp.activated ? '#00f5a0' : '#00f0ff';
+      const isDebug = Boolean(cp.isDebug);
+      const color = isDebug ? '#ffbe0b' : cp.activated ? '#00f5a0' : '#00f0ff';
 
-      // Route-gated flight checkpoint: spans strictly [minY, maxY] inside its hard lane!
+      // Route-gated flight checkpoint (or flight debug checkpoint): spans strictly [minY, maxY]
       if (cp.minY !== undefined && cp.maxY !== undefined) {
         const botScreenY = groundY - (cp.minY - cameraYOffset);
         const topScreenY = groundY - (cp.maxY - cameraYOffset);
         const spanH = Math.max(40, botScreenY - topScreenY);
         const midScreenY = (topScreenY + botScreenY) * 0.5;
+        const gateCol = isDebug ? '#ffbe0b' : '#00f5a0';
 
         ctx.save();
         const curtainGrad = ctx.createLinearGradient(sx - 18, midScreenY, sx + 18, midScreenY);
         curtainGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
         curtainGrad.addColorStop(
           0.5,
-          cp.activated ? 'rgba(0, 245, 160, 0.34)' : 'rgba(0, 245, 160, 0.22)',
+          isDebug
+            ? 'rgba(255, 190, 11, 0.26)'
+            : cp.activated
+              ? 'rgba(0, 245, 160, 0.34)'
+              : 'rgba(0, 245, 160, 0.22)',
         );
         curtainGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = curtainGrad;
         ctx.fillRect(sx - 18, topScreenY, 36, spanH);
 
-        ctx.strokeStyle = '#00f5a0';
+        ctx.strokeStyle = gateCol;
         ctx.lineWidth = cp.activated ? 3 : 2;
-        ctx.shadowColor = '#00f5a0';
+        ctx.shadowColor = gateCol;
         ctx.shadowBlur = 14;
+        if (isDebug) ctx.setLineDash([7, 5]);
         ctx.beginPath();
         ctx.moveTo(sx, topScreenY + 4);
         ctx.lineTo(sx, botScreenY - 4);
         ctx.stroke();
+        ctx.setLineDash([]);
 
-        // Top & bottom emitter caps framing the hard-lane gate
-        ctx.fillStyle = '#0b2238';
+        // Top & bottom emitter caps framing the gate
+        ctx.fillStyle = isDebug ? '#2b1c06' : '#0b2238';
         ctx.fillRect(sx - 14, topScreenY, 28, 7);
         ctx.strokeRect(sx - 14, topScreenY, 28, 7);
         ctx.fillRect(sx - 14, botScreenY - 7, 28, 7);
         ctx.strokeRect(sx - 14, botScreenY - 7, 28, 7);
 
-        // Floating diamond beacon inside the hard lane
+        // Beacon: amber circular target reticle for debug, rotated diamond for standard
         const floatY = midScreenY + Math.sin(time * 4 + cp.index) * 5;
         ctx.translate(sx, floatY);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillStyle = cp.activated ? '#00f5a0' : '#082436';
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
-        ctx.fillRect(-10, -10, 20, 20);
-        ctx.strokeRect(-10, -10, 20, 20);
+        if (isDebug) {
+          ctx.fillStyle = '#2b1c06';
+          ctx.strokeStyle = '#ffbe0b';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#fff3b0';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(-6, 0);
+          ctx.lineTo(6, 0);
+          ctx.moveTo(0, -6);
+          ctx.lineTo(0, 6);
+          ctx.stroke();
+        } else {
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = cp.activated ? '#00f5a0' : '#082436';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.fillRect(-10, -10, 20, 20);
+          ctx.strokeRect(-10, -10, 20, 20);
+        }
         ctx.restore();
 
-        // Compact CP pill inside the hard lane
+        // Compact CP / DBG pill
         ctx.save();
         ctx.font = '700 11px Satoshi, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const labelY = midScreenY - 26;
-        ctx.fillStyle = 'rgba(6, 16, 30, 0.85)';
-        ctx.strokeStyle = '#00f5a0';
+        ctx.fillStyle = isDebug ? 'rgba(38, 24, 4, 0.9)' : 'rgba(6, 16, 30, 0.85)';
+        ctx.strokeStyle = gateCol;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.roundRect(sx - 24, labelY - 10, 48, 20, 5);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = cp.activated ? '#00f5a0' : '#e8f4ff';
+        ctx.fillStyle = isDebug ? '#ffe066' : cp.activated ? '#00f5a0' : '#e8f4ff';
         ctx.fillText(cp.label, sx, labelY + 0.5);
         ctx.restore();
         continue;
@@ -929,53 +955,80 @@ export class GameRenderer {
 
       // Translucent vertical energy curtain
       const beamGrad = ctx.createLinearGradient(sx, baseY, sx, baseY - beamH);
-      beamGrad.addColorStop(0, cp.activated ? 'rgba(0, 245, 160, 0.36)' : 'rgba(0, 240, 255, 0.25)');
+      beamGrad.addColorStop(
+        0,
+        isDebug
+          ? 'rgba(255, 190, 11, 0.34)'
+          : cp.activated
+            ? 'rgba(0, 245, 160, 0.36)'
+            : 'rgba(0, 240, 255, 0.25)',
+      );
       beamGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = beamGrad;
       ctx.fillRect(sx - 18, baseY - beamH, 36, beamH);
 
-      // Central holographic laser spine
+      // Central holographic laser spine (dashed amber for debug, solid for standard)
       ctx.strokeStyle = color;
       ctx.lineWidth = cp.activated ? 3 : 2;
       ctx.shadowColor = color;
       ctx.shadowBlur = 14;
+      if (isDebug) ctx.setLineDash([8, 6]);
       ctx.beginPath();
       ctx.moveTo(sx, baseY);
       ctx.lineTo(sx, baseY - beamH + 20);
       ctx.stroke();
+      ctx.setLineDash([]);
 
       // Base emitter pedestal
-      ctx.fillStyle = '#101830';
+      ctx.fillStyle = isDebug ? '#2b1c06' : '#101830';
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.fillRect(sx - 20, baseY - 10, 40, 10);
       ctx.strokeRect(sx - 20, baseY - 10, 40, 10);
 
-      // Floating diamond beacon
+      // Floating beacon (amber target reticle for debug, diamond for standard)
       const floatY = baseY - 145 + Math.sin(time * 4 + cp.index) * 6;
       ctx.translate(sx, floatY);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = cp.activated ? '#00f5a0' : '#0c1a36';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.fillRect(-12, -12, 24, 24);
-      ctx.strokeRect(-12, -12, 24, 24);
+      if (isDebug) {
+        ctx.fillStyle = '#2b1c06';
+        ctx.strokeStyle = '#ffbe0b';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#fff3b0';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-7, 0);
+        ctx.lineTo(7, 0);
+        ctx.moveTo(0, -7);
+        ctx.lineTo(0, 7);
+        ctx.stroke();
+      } else {
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = cp.activated ? '#00f5a0' : '#0c1a36';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.fillRect(-12, -12, 24, 24);
+        ctx.strokeRect(-12, -12, 24, 24);
+      }
       ctx.restore();
 
-      // Readable checkpoint label pill above diamond
+      // Readable checkpoint label pill above beacon
       ctx.save();
       ctx.font = '700 12px Satoshi, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const labelY = baseY - 182;
-      ctx.fillStyle = 'rgba(7, 11, 26, 0.85)';
+      ctx.fillStyle = isDebug ? 'rgba(38, 24, 4, 0.9)' : 'rgba(7, 11, 26, 0.85)';
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.roundRect(sx - 28, labelY - 11, 56, 22, 6);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = cp.activated ? '#00f5a0' : '#e8f4ff';
+      ctx.fillStyle = isDebug ? '#ffe066' : cp.activated ? '#00f5a0' : '#e8f4ff';
       ctx.fillText(cp.label, sx, labelY + 0.5);
       ctx.restore();
     }

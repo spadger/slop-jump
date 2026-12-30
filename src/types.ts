@@ -33,6 +33,8 @@ export interface Checkpoint {
   maxY?: number;
   /** Optional respawn hover altitude (world Y px) for flight checkpoints */
   spawnY?: number;
+  /** True for playtest debug checkpoints placed via key `1` */
+  isDebug?: boolean;
 }
 
 export interface RouteMarker {

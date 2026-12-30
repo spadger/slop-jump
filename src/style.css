@@ -195,6 +195,21 @@ body {
   transform: translate(-50%, -50%) rotate(45deg) scale(1.18);
 }
 
+.hud-cp-dot.debug {
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: #ffbe0b;
+  border: 2px solid #fff3b0;
+  box-shadow: 0 0 10px rgba(255, 190, 11, 0.9);
+}
+
+.hud-cp-dot.debug.reached {
+  background: #ffbe0b;
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(255, 190, 11, 0.95);
+  transform: translate(-50%, -50%) scale(1.22);
+}
+
 .hud-progress-readout {
   display: flex;
   align-items: center;

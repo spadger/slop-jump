@@ -592,20 +592,25 @@ export class PulseVectorGame {
   private appendCheckpointHudMarker(cp: Checkpoint): void {
     const pct = Math.max(0, Math.min(100, (cp.x / this.level.lengthPx) * 100));
     const dot = document.createElement('span');
-    dot.className = `hud-cp-dot${cp.activated ? ' activated' : ''}`;
+    dot.className = `hud-cp-dot${cp.isDebug ? ' debug' : ''}${cp.activated ? ' reached' : ''}`;
     dot.style.left = `${pct.toFixed(2)}%`;
     dot.title = `${cp.label} — ${cp.zoneName}`;
     dot.dataset.cpIndex = String(cp.index);
     this.hudCheckpointMarkersEl.appendChild(dot);
   }
 
-  /** Debug playtest helper: pressing `1` drops and activates a checkpoint at the player's current spot */
+  /**
+   * Debug playtest helper: pressing `1` places a single distinct debug checkpoint at the
+   * player's current spot, replacing any previous debug checkpoint.
+   */
   private placeDebugCheckpoint(): void {
     const p = this.player;
     const cpX = Math.max(0, Math.min(this.level.lengthPx - 40, Math.round(p.x)));
-    const newIndex = this.level.checkpoints.length;
     const zone = this.getCurrentZone(cpX);
     const isFlight = this.level.mode === 'flight';
+
+    const existingIdx = this.level.checkpoints.findIndex((c) => c.isDebug);
+    const cpIndex = existingIdx >= 0 ? existingIdx : this.level.checkpoints.length;
 
     let cp: Checkpoint;
     if (isFlight) {
@@ -615,32 +620,65 @@ export class PulseVectorGame {
         Math.min(cfg.ceilingHeightPx - p.size - 18, Math.round(p.y)),
       );
       cp = {
-        index: newIndex,
+        index: cpIndex,
         x: cpX,
-        label: `DBG ${newIndex + 1}`,
+        label: 'DBG',
         zoneName: zone.name,
         activated: true,
         minY: Math.max(8, safeSpawnY - 38),
         maxY: Math.min(cfg.ceilingHeightPx - 8, safeSpawnY + p.size + 38),
         spawnY: safeSpawnY,
+        isDebug: true,
       };
     } else {
       cp = {
-        index: newIndex,
+        index: cpIndex,
         x: cpX,
-        label: `DBG ${newIndex + 1}`,
+        label: 'DBG',
         zoneName: zone.name,
         activated: true,
+        isDebug: true,
       };
     }
 
-    this.level.checkpoints.push(cp);
-    this.activeCheckpointIndex = newIndex;
-    this.appendCheckpointHudMarker(cp);
+    if (existingIdx >= 0) {
+      this.level.checkpoints[existingIdx] = cp;
+      const existingDot = this.hudCheckpointMarkersEl.children[existingIdx] as HTMLElement | undefined;
+      if (existingDot) {
+        const pct = Math.max(0, Math.min(100, (cp.x / this.level.lengthPx) * 100));
+        existingDot.style.left = `${pct.toFixed(2)}%`;
+        existingDot.title = `${cp.label} — ${cp.zoneName}`;
+        existingDot.classList.add('debug', 'reached');
+      }
+    } else {
+      this.level.checkpoints.push(cp);
+      this.appendCheckpointHudMarker(cp);
+    }
+
+    this.activeCheckpointIndex = cpIndex;
     this.audio.playCheckpoint();
-    this.particles.emitCheckpointBurst(cpX, isFlight ? (cp.spawnY ?? 0) : 0);
+    this.particles.emitShockwave(cpX, isFlight ? (cp.spawnY ?? 0) + 20 : 40, '#ffbe0b', 46);
     const pct = Math.floor((cpX / this.level.lengthPx) * 100);
-    this.showToast(`DEBUG CHECKPOINT SET`, `${cp.label} saved at ${pct}%`, 'checkpoint', 1.4);
+    this.showToast('DEBUG CHECKPOINT SET', `Moved to ${pct}%`, 'checkpoint', 1.4);
+  }
+
+  private removeDebugCheckpoints(): void {
+    let removed = false;
+    for (let i = this.level.checkpoints.length - 1; i >= 0; i--) {
+      if (this.level.checkpoints[i].isDebug) {
+        this.level.checkpoints.splice(i, 1);
+        const dot = this.hudCheckpointMarkersEl.children[i];
+        if (dot) dot.remove();
+        removed = true;
+      }
+    }
+    if (removed) {
+      this.level.checkpoints.forEach((cp, idx) => {
+        cp.index = idx;
+        const dot = this.hudCheckpointMarkersEl.children[idx] as HTMLElement | undefined;
+        if (dot) dot.dataset.cpIndex = String(idx);
+      });
+    }
   }
 
   private renderLifePips(): void {
@@ -1341,6 +1379,7 @@ export class PulseVectorGame {
     if (this.pendingFullReset) {
       this.lives = this.level.maxLives;
       this.activeCheckpointIndex = -1;
+      this.removeDebugCheckpoints();
       for (const cp of this.level.checkpoints) {
         cp.activated = false;
       }
