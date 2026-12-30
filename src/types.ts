@@ -2,9 +2,9 @@ export type GameScreen = 'welcome' | 'playing' | 'paused' | 'respawning' | 'vict
 
 export type LevelMode = 'runner' | 'flight';
 
-export type WorldTheme = 'neon-circuit' | 'solar-forge';
+export type WorldTheme = 'neon-circuit' | 'solar-forge' | 'cryo-spire';
 
-export type MusicTrackId = 'neon-circuit' | 'solar-forge';
+export type MusicTrackId = 'neon-circuit' | 'solar-forge' | 'cryo-spire';
 
 export type ObstacleType = 'spike' | 'block' | 'pad' | 'orb' | 'saw' | 'ceiling_spike';
 
@@ -28,6 +28,19 @@ export interface Checkpoint {
   label: string;
   zoneName: string;
   activated: boolean;
+  /** Optional vertical activation band (world Y px) for route-specific checkpoints */
+  minY?: number;
+  maxY?: number;
+  /** Optional respawn hover altitude (world Y px) for flight checkpoints */
+  spawnY?: number;
+}
+
+export interface RouteMarker {
+  x: number;
+  /** World Y centre in pixels above ground */
+  y: number;
+  label: string;
+  variant: 'easy' | 'hard';
 }
 
 export interface ZoneTheme {
@@ -42,10 +55,12 @@ export interface ZoneTheme {
 }
 
 export interface FlightPhysicsConfig {
-  /** Downward gravity acceleration in px/sec^2 */
+  /** Gravity acceleration magnitude in px/sec^2 */
   gravity: number;
-  /** Upward booster acceleration in px/sec^2 (net climb = thrustAccel - gravity) */
+  /** Booster acceleration magnitude in px/sec^2 (net thrust = thrustAccel - gravity) */
   thrustAccel: number;
+  /** Gravity polarity: 1 = normal downward gravity, -1 = upside-down upward gravity (Space pushes down) */
+  gravityDirection?: 1 | -1;
   /** Maximum upward vertical speed in px/sec */
   maxVyUp: number;
   /** Maximum downward vertical speed in px/sec (negative) */
@@ -64,14 +79,16 @@ export interface LevelDefinition {
   name: string;
   subtitle: string;
   difficulty: string;
-  /** Gameplay mode: ground runner (Level 1) or hold-to-thrust flight (Level 2) */
+  /** Gameplay mode: ground runner (Level 1) or hold-to-thrust flight (Levels 2+) */
   mode?: LevelMode;
   /** Visual world theme rendered behind and around the level */
   worldTheme?: WorldTheme;
   /** Procedural cyber-synth music track identifier */
   musicTrack?: MusicTrackId;
-  /** Per-level flight physics tuning (reusable across future flight levels) */
+  /** Per-level flight physics tuning (customisable per flight level) */
   flightConfig?: FlightPhysicsConfig;
+  /** Optional world-space signposts marking split routes (e.g. EASY vs HARD · CP) */
+  routeMarkers?: RouteMarker[];
   bpm: number;
   /** Horizontal scroll speed in px/sec */
   speed: number;

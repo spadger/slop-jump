@@ -240,6 +240,7 @@ export class PulseVectorGame {
     return {
       ...def,
       flightConfig: def.flightConfig ? { ...def.flightConfig } : undefined,
+      routeMarkers: def.routeMarkers ? def.routeMarkers.map((m) => ({ ...m })) : undefined,
       checkpoints: def.checkpoints.map((c) => ({ ...c, activated: false })),
       zones: def.zones.map((z) => ({ ...z })),
       obstacles: def.obstacles.map((o) => ({ ...o, triggered: false })),
@@ -250,12 +251,17 @@ export class PulseVectorGame {
     return this.level.flightConfig ?? DEFAULT_FLIGHT_CONFIG;
   }
 
-  private getSpawnY(): number {
-    return this.level.mode === 'flight' ? this.getFlightConfig().spawnY : 0;
+  private getSpawnY(checkpointIndex = -1): number {
+    if (this.level.mode !== 'flight') return 0;
+    if (checkpointIndex >= 0) {
+      const cp = this.level.checkpoints[checkpointIndex];
+      if (cp?.spawnY !== undefined) return cp.spawnY;
+    }
+    return this.getFlightConfig().spawnY;
   }
 
-  private createFreshPlayer(spawnX: number): PlayerState {
-    const spawnY = this.getSpawnY();
+  private createFreshPlayer(spawnX: number, spawnYOverride?: number): PlayerState {
+    const spawnY = spawnYOverride ?? this.getSpawnY();
     return {
       x: spawnX,
       y: spawnY,
@@ -911,15 +917,16 @@ export class PulseVectorGame {
       p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
     }
 
-    // 1. Hold-to-thrust booster acceleration (per-level tunable gravity & thrust)
+    // 1. Hold-to-thrust booster acceleration (per-level tunable gravity, thrust & polarity)
+    const gDir: 1 | -1 = cfg.gravityDirection ?? 1;
     const thrusting = this.jumpHeld;
     p.thrusterActive = thrusting;
     if (thrusting) {
       p.thrusterPower = Math.min(1, p.thrusterPower + dt * 16);
-      p.vy += (cfg.thrustAccel - cfg.gravity) * dt;
+      p.vy += gDir * (cfg.thrustAccel - cfg.gravity) * dt;
     } else {
       p.thrusterPower = Math.max(0, p.thrusterPower - dt * 12);
-      p.vy -= cfg.gravity * dt;
+      p.vy -= gDir * cfg.gravity * dt;
     }
     p.vy = Math.max(cfg.maxVyDown, Math.min(cfg.maxVyUp, p.vy));
     this.audio.setThrusterActive(thrusting);
@@ -965,14 +972,20 @@ export class PulseVectorGame {
     const targetRot = Math.max(-0.42, Math.min(0.42, -Math.atan2(p.vy, this.level.speed) * 0.85));
     p.rotation += (targetRot - p.rotation) * Math.min(1, dt * 14);
 
-    // 5. Motion trail & underneath booster flame particles
+    // 5. Motion trail & booster flame particles (underside normally, top nozzle when inverted)
     this.trailTimer += dt;
     if (this.trailTimer >= 0.022) {
       this.trailTimer = 0;
       p.trail.push({ x: p.x, y: p.y, alpha: 1 });
       if (p.trail.length > 14) p.trail.shift();
       if (thrusting) {
-        this.particles.emitThrusterFlame(p.x + p.size * 0.5, p.y - 2);
+        const nozzleY = gDir === -1 ? p.y + p.size + 2 : p.y - 2;
+        this.particles.emitThrusterFlame(
+          p.x + p.size * 0.5,
+          nozzleY,
+          gDir,
+          this.level.worldTheme === 'cryo-spire',
+        );
       }
     }
 
@@ -980,15 +993,21 @@ export class PulseVectorGame {
     this.cameraX = p.x - this.getPlayerLeadOffset();
     this.cameraYOffset = 0;
 
-    // 7. Checkpoints (if any are configured on a flight level)
+    // 7. Checkpoints (supports full-height checkpoints and route-gated [minY, maxY] checkpoints!)
+    const pCenterY = p.y + p.size * 0.5;
     for (const cp of this.level.checkpoints) {
-      if (!cp.activated && p.x >= cp.x) {
+      if (cp.activated) continue;
+      const isRouteGated = cp.minY !== undefined && cp.maxY !== undefined;
+      const inX = isRouteGated ? p.x >= cp.x && p.x <= cp.x + 120 : p.x >= cp.x;
+      const inY = !isRouteGated || (pCenterY >= cp.minY! && pCenterY <= cp.maxY!);
+      if (inX && inY) {
         cp.activated = true;
         this.activeCheckpointIndex = cp.index;
         this.recordBestProgress();
         this.audio.playCheckpoint();
-        this.particles.emitCheckpointBurst(cp.x, 0);
-        this.showToast(`CHECKPOINT ${cp.index + 1} REACHED`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
+        const burstY = isRouteGated ? (cp.minY! + cp.maxY!) * 0.5 - 40 : 0;
+        this.particles.emitCheckpointBurst(cp.x, burstY);
+        this.showToast(`CHECKPOINT ${cp.index + 1} EARNED`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
       }
     }
 
@@ -1223,7 +1242,7 @@ export class PulseVectorGame {
       const rawT = this.rewindDuration > 0 ? this.rewindElapsed / this.rewindDuration : 1;
       const easedT = easeInOutQuad(rawT);
 
-      const targetY = this.getSpawnY();
+      const targetY = this.getSpawnY(this.pendingFullReset ? -1 : this.activeCheckpointIndex);
       this.player.x = this.rewindStartX + (this.rewindTargetX - this.rewindStartX) * easedT;
       this.player.y = this.rewindStartY + (targetY - this.rewindStartY) * easedT;
       this.player.rotation -= ROTATION_SPEED * 2.6 * dt;
@@ -1287,13 +1306,14 @@ export class PulseVectorGame {
       this.showToast(label, `${this.lives} ${lifeWord} remaining`, 'info', CHECKPOINT_HOLD_SECONDS);
     }
 
-    this.player = this.createFreshPlayer(this.rewindTargetX);
+    const spawnY = this.getSpawnY(this.activeCheckpointIndex);
+    this.player = this.createFreshPlayer(this.rewindTargetX, spawnY);
     this.player.respawnFlash = 1;
     this.cameraX = this.rewindTargetX - this.getPlayerLeadOffset();
     this.cameraYOffset = 0;
 
     const zone = this.getCurrentZone(this.rewindTargetX);
-    this.particles.emitRespawnBeam(this.rewindTargetX + PLAYER_SIZE * 0.5, this.getSpawnY(), zone.accent);
+    this.particles.emitRespawnBeam(this.rewindTargetX + PLAYER_SIZE * 0.5, spawnY, zone.accent);
     this.updateHud();
 
     // Pause 1.0 second at the destination checkpoint before resuming forward motion
@@ -1409,6 +1429,7 @@ export class PulseVectorGame {
           name: this.level.name,
           mode: this.level.mode ?? 'runner',
           worldTheme: this.level.worldTheme ?? 'neon-circuit',
+          gravityDirection: this.level.flightConfig?.gravityDirection ?? 1,
           durationSeconds: this.level.durationSeconds,
           lengthPx: this.level.lengthPx,
           bpm: this.level.bpm,

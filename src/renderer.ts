@@ -1,4 +1,12 @@
-import type { Checkpoint, LevelDefinition, Obstacle, PlayerState, ZoneTheme } from './types';
+import type {
+  Checkpoint,
+  LevelDefinition,
+  Obstacle,
+  PlayerState,
+  RouteMarker,
+  WorldTheme,
+  ZoneTheme,
+} from './types';
 import type { ParticlePool } from './particles';
 
 export interface RenderFrameInput {
@@ -77,22 +85,29 @@ export class GameRenderer {
     const ctx = this.ctx;
     const { width, height } = this;
     const groundY = this.getGroundYForLevel(frame.level);
-    const isSolarForge = frame.level.worldTheme === 'solar-forge';
+    const worldTheme: WorldTheme = frame.level.worldTheme ?? 'neon-circuit';
+    const isSolarForge = worldTheme === 'solar-forge';
+    const isCryoSpire = worldTheme === 'cryo-spire';
     const isFlight = frame.level.mode === 'flight';
+    const gravityDirection: 1 | -1 = frame.level.flightConfig?.gravityDirection ?? 1;
 
     ctx.save();
     ctx.translate(frame.shakeX, frame.shakeY);
 
-    // 1. Sky gradient + stars/embers + beat-reactive horizon sun / solar reactor
+    // 1. Sky gradient + stars/embers/aurora + beat-reactive horizon motif
     if (isSolarForge) {
       this.drawSolarForgeSky(ctx, width, height, groundY, frame);
+    } else if (isCryoSpire) {
+      this.drawCryoSpireSky(ctx, width, height, groundY, frame);
     } else {
       this.drawSky(ctx, width, height, groundY, frame);
     }
 
-    // 2. Parallax skyline / industrial forge megastructures
+    // 2. Parallax skyline / forge megastructures / glacial crystal spires
     if (isSolarForge) {
       this.drawSolarForgeSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
+    } else if (isCryoSpire) {
+      this.drawCryoSpireSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
     } else {
       this.drawParallaxSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
     }
@@ -108,7 +123,7 @@ export class GameRenderer {
       frame.cameraX,
       frame.zone,
       frame.beatPulse,
-      isSolarForge,
+      worldTheme,
       lethalBounds,
     );
     if (isFlight && ceilingHeightPx) {
@@ -121,11 +136,15 @@ export class GameRenderer {
         frame.cameraYOffset,
         frame.zone,
         frame.beatPulse,
+        worldTheme,
         lethalBounds,
       );
     }
 
-    // 4. World entities (checkpoints, finish portal, obstacles)
+    // 4. World entities (route signposts, checkpoints, finish portal, obstacles)
+    if (frame.level.routeMarkers && frame.level.routeMarkers.length > 0) {
+      this.drawRouteMarkers(ctx, frame.level.routeMarkers, frame.cameraX, groundY, frame.cameraYOffset, frame.time);
+    }
     this.drawCheckpoints(ctx, frame.level.checkpoints, frame.cameraX, groundY, frame.cameraYOffset, frame.time);
     this.drawFinishPortal(
       ctx,
@@ -145,7 +164,7 @@ export class GameRenderer {
       frame.time,
       frame.zone,
       frame.beatPulse,
-      isSolarForge,
+      worldTheme,
     );
 
     // 5. Particles
@@ -163,7 +182,8 @@ export class GameRenderer {
         frame.rewindMode,
         frame.holdRemaining,
         isFlight,
-        isSolarForge,
+        worldTheme,
+        gravityDirection,
         frame.time,
       );
     }
@@ -390,6 +410,170 @@ export class GameRenderer {
     }
   }
 
+  private drawCryoSpireSky(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    groundY: number,
+    frame: RenderFrameInput,
+  ): void {
+    const grad = ctx.createLinearGradient(0, 0, 0, groundY);
+    grad.addColorStop(0, frame.zone.skyTop);
+    grad.addColorStop(1, frame.zone.skyBottom);
+    ctx.fillStyle = grad;
+    ctx.fillRect(-16, -16, w + 32, h + 32);
+
+    // Flowing cybernetic aurora ribbons across the upper sky
+    ctx.save();
+    for (let band = 0; band < 2; band++) {
+      const baseY = groundY * (0.24 + band * 0.14);
+      const ribbonGrad = ctx.createLinearGradient(0, baseY - 40, 0, baseY + 54);
+      ribbonGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      ribbonGrad.addColorStop(
+        0.5,
+        band === 0 ? 'rgba(56, 232, 255, 0.14)' : 'rgba(139, 92, 246, 0.13)',
+      );
+      ribbonGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = ribbonGrad;
+      ctx.beginPath();
+      ctx.moveTo(-20, baseY);
+      for (let x = -20; x <= w + 40; x += 60) {
+        const wave =
+          Math.sin(x * 0.0055 + frame.time * (0.7 + band * 0.35) + band * 2.1) * 26 +
+          Math.cos(x * 0.011 - frame.time * 0.45) * 12;
+        ctx.lineTo(x, baseY + wave);
+      }
+      ctx.lineTo(w + 40, baseY + 62);
+      ctx.lineTo(-20, baseY + 62);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Gently drifting crystalline frost motes (rising subtly to hint at inverted gravity!)
+    const flakeParallax = frame.cameraX * 0.04;
+    for (let i = 0; i < 46; i++) {
+      const fx = (((i * 251.3 - flakeParallax) % (w + 40)) + (w + 40)) % (w + 40) - 20;
+      const drift = (frame.time * (14 + (i % 4) * 5) + i * 67.9) % (groundY * 0.88);
+      const fy = groundY - drift - 8;
+      const glint = 0.45 + 0.55 * Math.sin(frame.time * 3.6 + i * 1.9);
+      const sz = i % 5 === 0 ? 2.5 : 1.5;
+      ctx.globalAlpha = glint * 0.72;
+      ctx.fillStyle = i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#67e8f9' : '#c4b5fd';
+      ctx.fillRect(fx, fy, sz, sz);
+    }
+    ctx.globalAlpha = 1;
+
+    // Luminous glacial diamond prism moon at centre-horizon
+    const cx = w * 0.54;
+    const cy = groundY - Math.min(w, h) * 0.29;
+    const r = Math.min(w, h) * (0.125 + frame.beatPulse * 0.014);
+    const halo = ctx.createRadialGradient(cx, cy, 8, cx, cy, r * 3.1);
+    halo.addColorStop(0, frame.zone.horizonGlow);
+    halo.addColorStop(0.55, 'rgba(129, 140, 248, 0.1)');
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, w, groundY + 10);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    // Rotating outer geometric ice-crystal ring
+    ctx.save();
+    ctx.rotate(frame.time * 0.2);
+    ctx.strokeStyle = 'rgba(165, 243, 252, 0.26)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = (Math.PI * 2 * k) / 6;
+      const px = Math.cos(a) * r * 1.38;
+      const py = Math.sin(a) * r * 1.38;
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+
+    // Faceted diamond core
+    const prismGrad = ctx.createLinearGradient(0, -r, 0, r);
+    prismGrad.addColorStop(0, '#e0f2fe');
+    prismGrad.addColorStop(0.5, frame.zone.accent);
+    prismGrad.addColorStop(1, frame.zone.accentSecondary);
+    ctx.globalAlpha = 0.26 + frame.beatPulse * 0.12;
+    ctx.fillStyle = prismGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(r * 0.88, 0);
+    ctx.lineTo(0, r);
+    ctx.lineTo(-r * 0.88, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawCryoSpireSkyline(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    groundY: number,
+    cameraX: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+  ): void {
+    // Far jagged crystalline mountain peaks
+    const farSpan = 340;
+    const farOffset = -((cameraX * 0.07) % farSpan);
+    ctx.fillStyle = 'rgba(7, 20, 42, 0.78)';
+    ctx.strokeStyle = zone.gridColor;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(farOffset - farSpan, groundY);
+    for (let x = farOffset - farSpan; x <= w + farSpan * 2; x += farSpan) {
+      ctx.lineTo(x + 70, groundY - 110);
+      ctx.lineTo(x + 118, groundY - 68);
+      ctx.lineTo(x + 195, groundY - 178);
+      ctx.lineTo(x + 265, groundY - 88);
+      ctx.lineTo(x + farSpan, groundY);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.save();
+    ctx.globalAlpha = 0.22 + beatPulse * 0.1;
+    ctx.stroke();
+    ctx.restore();
+
+    // Mid-ground sharp crystalline cryo-spires & glowing ice-cyan edges
+    const spireSpan = 152;
+    const midOffset = -((cameraX * 0.16) % spireSpan);
+    const baseIdx = Math.floor((cameraX * 0.16) / spireSpan);
+
+    for (let i = -1; i <= Math.ceil(w / spireSpan) + 2; i++) {
+      const sx = midOffset + i * spireSpan;
+      const hash = Math.abs(Math.sin((baseIdx + i) * 15.731) * 43758.5453) % 1;
+      const sw = 40 + Math.floor(hash * 38);
+      const sh = 70 + Math.floor(((hash * 8.1) % 1) * 155);
+
+      ctx.fillStyle = 'rgba(8, 24, 48, 0.88)';
+      ctx.beginPath();
+      ctx.moveTo(sx, groundY);
+      ctx.lineTo(sx + sw * 0.22, groundY - sh * 0.78);
+      ctx.lineTo(sx + sw * 0.5, groundY - sh);
+      ctx.lineTo(sx + sw * 0.84, groundY - sh * 0.72);
+      ctx.lineTo(sx + sw, groundY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.save();
+      ctx.globalAlpha = 0.26 + beatPulse * 0.16;
+      ctx.strokeStyle = (baseIdx + i) % 3 === 0 ? zone.accentSecondary : zone.accent;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sx + sw * 0.5, groundY - sh);
+      ctx.lineTo(sx + sw * 0.5, groundY - 12);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   private drawParallaxSkyline(
     ctx: CanvasRenderingContext2D,
     w: number,
@@ -454,14 +638,17 @@ export class GameRenderer {
     cameraX: number,
     zone: ZoneTheme,
     beatPulse: number,
-    isSolarForge = false,
+    worldTheme: WorldTheme = 'neon-circuit',
     lethalBounds = false,
   ): void {
     const floorH = h - groundY + 24;
     const floorGrad = ctx.createLinearGradient(0, groundY, 0, h);
-    if (isSolarForge) {
+    if (worldTheme === 'solar-forge') {
       floorGrad.addColorStop(0, lethalBounds ? '#341009' : '#220e09');
       floorGrad.addColorStop(1, '#090302');
+    } else if (worldTheme === 'cryo-spire') {
+      floorGrad.addColorStop(0, '#0a1f3a');
+      floorGrad.addColorStop(1, '#030914');
     } else {
       floorGrad.addColorStop(0, '#0c1228');
       floorGrad.addColorStop(1, '#04060f');
@@ -496,14 +683,17 @@ export class GameRenderer {
       ctx.stroke();
     }
 
-    // Crisp glowing neon ground horizon line (molten crimson-orange hazard teeth when floor is lethal)
+    // Crisp glowing neon ground horizon line (serrated hazard teeth when floor is lethal)
+    const hazardStroke = worldTheme === 'cryo-spire' ? '#ff3888' : '#ff3b1f';
+    const hazardFill = worldTheme === 'cryo-spire' ? '#240928' : '#2d0905';
+    const hazardGlow = worldTheme === 'cryo-spire' ? '#ff4da6' : '#ff4d2e';
     if (lethalBounds) {
       const toothW = 22;
       const toothH = 8;
       const toothOff = -((cameraX % toothW) + toothW) % toothW;
       ctx.globalAlpha = 0.92;
-      ctx.fillStyle = '#2d0905';
-      ctx.strokeStyle = '#ff3b1f';
+      ctx.fillStyle = hazardFill;
+      ctx.strokeStyle = hazardStroke;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       for (let tx = toothOff - toothW; tx <= w + toothW; tx += toothW) {
@@ -515,9 +705,9 @@ export class GameRenderer {
       ctx.stroke();
 
       ctx.globalAlpha = 1;
-      ctx.shadowColor = '#ff3b1f';
+      ctx.shadowColor = hazardStroke;
       ctx.shadowBlur = 14 + beatPulse * 10;
-      ctx.strokeStyle = '#ff4d2e';
+      ctx.strokeStyle = hazardGlow;
       ctx.lineWidth = 3;
     } else {
       ctx.globalAlpha = 1;
@@ -542,34 +732,48 @@ export class GameRenderer {
     cameraYOffset: number,
     zone: ZoneTheme,
     beatPulse: number,
+    worldTheme: WorldTheme = 'solar-forge',
     lethalBounds = false,
   ): void {
     const ceilScreenY = groundY - (ceilingHeightPx - cameraYOffset);
     const beamH = 26;
+    const isCryo = worldTheme === 'cryo-spire';
+    const hazardStroke = isCryo ? '#ff3888' : '#ff3b1f';
+    const hazardFill = isCryo ? '#240928' : '#2d0905';
+    const hazardGlow = isCryo ? '#ff4da6' : '#ff4d2e';
     ctx.save();
 
-    // Heavy obsidian-copper overhead girder above the flight corridor
+    // Heavy overhead girder above the flight corridor
     const girderGrad = ctx.createLinearGradient(0, ceilScreenY - beamH, 0, ceilScreenY);
-    girderGrad.addColorStop(0, 'rgba(18, 7, 5, 0.92)');
-    girderGrad.addColorStop(1, lethalBounds ? '#341009' : '#2a110a');
+    if (isCryo) {
+      girderGrad.addColorStop(0, 'rgba(6, 15, 34, 0.94)');
+      girderGrad.addColorStop(1, '#10284a');
+    } else {
+      girderGrad.addColorStop(0, 'rgba(18, 7, 5, 0.92)');
+      girderGrad.addColorStop(1, lethalBounds ? '#341009' : '#2a110a');
+    }
     ctx.fillStyle = girderGrad;
     ctx.fillRect(-16, ceilScreenY - beamH, w + 32, beamH);
 
     // Repeating riveted industrial support ribs scrolling with cameraX
     const ribSpan = 88;
     const offset = -((cameraX % ribSpan) + ribSpan) % ribSpan;
-    ctx.fillStyle = lethalBounds ? 'rgba(255, 77, 46, 0.28)' : 'rgba(255, 159, 28, 0.2)';
+    ctx.fillStyle = isCryo
+      ? 'rgba(56, 232, 255, 0.24)'
+      : lethalBounds
+        ? 'rgba(255, 77, 46, 0.28)'
+        : 'rgba(255, 159, 28, 0.2)';
     for (let x = offset - ribSpan; x <= w + ribSpan; x += ribSpan) {
       ctx.fillRect(x, ceilScreenY - beamH + 4, 14, beamH - 8);
     }
 
-    // Downward molten plasma hazard teeth when ceiling is lethal
+    // Downward plasma hazard teeth when ceiling is lethal
     if (lethalBounds) {
       const toothW = 22;
       const toothH = 8;
       const toothOff = -((cameraX % toothW) + toothW) % toothW;
-      ctx.fillStyle = '#2d0905';
-      ctx.strokeStyle = '#ff3b1f';
+      ctx.fillStyle = hazardFill;
+      ctx.strokeStyle = hazardStroke;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       for (let tx = toothOff - toothW; tx <= w + toothW; tx += toothW) {
@@ -580,9 +784,9 @@ export class GameRenderer {
       ctx.fill();
       ctx.stroke();
 
-      ctx.shadowColor = '#ff3b1f';
+      ctx.shadowColor = hazardStroke;
       ctx.shadowBlur = 14 + beatPulse * 10;
-      ctx.strokeStyle = '#ff4d2e';
+      ctx.strokeStyle = hazardGlow;
       ctx.lineWidth = 3;
     } else {
       ctx.shadowColor = zone.accent;
@@ -595,6 +799,47 @@ export class GameRenderer {
     ctx.lineTo(w + 16, ceilScreenY);
     ctx.stroke();
     ctx.restore();
+  }
+
+  private drawRouteMarkers(
+    ctx: CanvasRenderingContext2D,
+    markers: RouteMarker[],
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    time: number,
+  ): void {
+    const viewRight = cameraX + this.width + 180;
+    const viewLeft = cameraX - 180;
+
+    for (const m of markers) {
+      if (m.x < viewLeft || m.x > viewRight) continue;
+      const sx = m.x - cameraX;
+      const sy = groundY - (m.y - cameraYOffset) + Math.sin(time * 3.5 + m.x * 0.01) * 4;
+      const isHard = m.variant === 'hard';
+      const stroke = isHard ? '#00f5a0' : '#38e8ff';
+      const badgeW = isHard ? 104 : 92;
+      const badgeH = 24;
+
+      ctx.save();
+      ctx.fillStyle = isHard ? 'rgba(6, 32, 26, 0.86)' : 'rgba(8, 22, 44, 0.82)';
+      ctx.strokeStyle = stroke;
+      ctx.shadowColor = stroke;
+      ctx.shadowBlur = isHard ? 10 : 6;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(sx - badgeW * 0.5, sy - badgeH * 0.5, badgeW, badgeH, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.font = '700 11px "Cabinet Grotesk", Satoshi, sans-serif';
+      ctx.fillStyle = isHard ? '#7efcd0' : '#a5f3fc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(m.label, sx, sy + 0.5);
+      ctx.restore();
+    }
   }
 
   private drawCheckpoints(
@@ -611,9 +856,74 @@ export class GameRenderer {
     for (const cp of checkpoints) {
       if (cp.x < viewLeft || cp.x > viewRight) continue;
       const sx = cp.x - cameraX;
+      const color = cp.activated ? '#00f5a0' : '#00f0ff';
+
+      // Route-gated flight checkpoint: spans strictly [minY, maxY] inside its hard lane!
+      if (cp.minY !== undefined && cp.maxY !== undefined) {
+        const botScreenY = groundY - (cp.minY - cameraYOffset);
+        const topScreenY = groundY - (cp.maxY - cameraYOffset);
+        const spanH = Math.max(40, botScreenY - topScreenY);
+        const midScreenY = (topScreenY + botScreenY) * 0.5;
+
+        ctx.save();
+        const curtainGrad = ctx.createLinearGradient(sx - 18, midScreenY, sx + 18, midScreenY);
+        curtainGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        curtainGrad.addColorStop(
+          0.5,
+          cp.activated ? 'rgba(0, 245, 160, 0.34)' : 'rgba(0, 245, 160, 0.22)',
+        );
+        curtainGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = curtainGrad;
+        ctx.fillRect(sx - 18, topScreenY, 36, spanH);
+
+        ctx.strokeStyle = '#00f5a0';
+        ctx.lineWidth = cp.activated ? 3 : 2;
+        ctx.shadowColor = '#00f5a0';
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.moveTo(sx, topScreenY + 4);
+        ctx.lineTo(sx, botScreenY - 4);
+        ctx.stroke();
+
+        // Top & bottom emitter caps framing the hard-lane gate
+        ctx.fillStyle = '#0b2238';
+        ctx.fillRect(sx - 14, topScreenY, 28, 7);
+        ctx.strokeRect(sx - 14, topScreenY, 28, 7);
+        ctx.fillRect(sx - 14, botScreenY - 7, 28, 7);
+        ctx.strokeRect(sx - 14, botScreenY - 7, 28, 7);
+
+        // Floating diamond beacon inside the hard lane
+        const floatY = midScreenY + Math.sin(time * 4 + cp.index) * 5;
+        ctx.translate(sx, floatY);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = cp.activated ? '#00f5a0' : '#082436';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.fillRect(-10, -10, 20, 20);
+        ctx.strokeRect(-10, -10, 20, 20);
+        ctx.restore();
+
+        // Compact CP pill inside the hard lane
+        ctx.save();
+        ctx.font = '700 11px Satoshi, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const labelY = midScreenY - 26;
+        ctx.fillStyle = 'rgba(6, 16, 30, 0.85)';
+        ctx.strokeStyle = '#00f5a0';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(sx - 24, labelY - 10, 48, 20, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = cp.activated ? '#00f5a0' : '#e8f4ff';
+        ctx.fillText(cp.label, sx, labelY + 0.5);
+        ctx.restore();
+        continue;
+      }
+
       const baseY = groundY + cameraYOffset;
       const beamH = 260;
-      const color = cp.activated ? '#00f5a0' : '#00f0ff';
 
       ctx.save();
 
@@ -726,10 +1036,12 @@ export class GameRenderer {
     time: number,
     zone: ZoneTheme,
     beatPulse: number,
-    isSolarForge = false,
+    worldTheme: WorldTheme = 'neon-circuit',
   ): void {
     const viewLeft = cameraX - 100;
     const viewRight = cameraX + this.width + 100;
+    const isSolarForge = worldTheme === 'solar-forge';
+    const isCryoSpire = worldTheme === 'cryo-spire';
 
     for (const obs of obstacles) {
       if (obs.x + obs.w < viewLeft) continue;
@@ -749,6 +1061,8 @@ export class GameRenderer {
         case 'block':
           if (isSolarForge) {
             this.drawSolarForgePillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
+          } else if (isCryoSpire) {
+            this.drawCryoSpirePillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
           } else {
             this.drawBlock(ctx, sx, topY, obs.w, obs.h, zone);
           }
@@ -869,6 +1183,55 @@ export class GameRenderer {
     ctx.fillStyle = zone.accent;
     ctx.fillRect(x, topY, w, 4);
     ctx.fillRect(x, topY + h - 4, w, 4);
+    ctx.restore();
+  }
+
+  private drawCryoSpirePillar(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    topY: number,
+    w: number,
+    h: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+  ): void {
+    ctx.save();
+    // Frosted dark-sapphire crystalline ice barrier
+    const bodyGrad = ctx.createLinearGradient(x, topY, x + w, topY + h);
+    bodyGrad.addColorStop(0, '#102d54');
+    bodyGrad.addColorStop(0.5, '#091933');
+    bodyGrad.addColorStop(1, '#12264d');
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(x, topY, w, h);
+
+    // Clipped crystalline facet sheen lines inside barrier
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x + 3, topY + 3, Math.max(0, w - 6), Math.max(0, h - 6));
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(165, 243, 252, 0.16)';
+    ctx.lineWidth = 2;
+    for (let d = -h; d < w + h; d += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x + d, topY);
+      ctx.lineTo(x + d + 24, topY + h);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Glowing ice-violet perimeter outline
+    ctx.shadowColor = zone.accentSecondary;
+    ctx.shadowBlur = 8 + beatPulse * 5;
+    ctx.strokeStyle = zone.accentSecondary;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, topY + 1, w - 2, h - 2);
+
+    // Crisp glacial-cyan horizontal edge caps for razor-sharp tunnel & gap readability
+    ctx.shadowColor = zone.accent;
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = zone.accent;
+    ctx.fillRect(x, topY, w, 3.5);
+    ctx.fillRect(x, topY + h - 3.5, w, 3.5);
     ctx.restore();
   }
 
@@ -1036,9 +1399,12 @@ export class GameRenderer {
     rewindMode: 'none' | 'rewinding' | 'hold',
     holdRemaining: number,
     isFlight = false,
-    isSolarForge = false,
+    worldTheme: WorldTheme = 'neon-circuit',
+    gravityDirection: 1 | -1 = 1,
     time = 0,
   ): void {
+    const isSolarForge = worldTheme === 'solar-forge';
+    const isCryoSpire = worldTheme === 'cryo-spire';
     const half = player.size * 0.5;
     const isRewinding = rewindMode === 'rewinding';
 
@@ -1095,13 +1461,13 @@ export class GameRenderer {
       ctx.globalAlpha = 0.78;
     }
 
-    // Subtle squash & stretch on landing (runner mode)
+    // Subtle squash & stretch on landing (runner mode) + vertical flip when gravity is upside down
     const sx = isFlight ? 1 : 1 + player.squash * 0.16;
-    const sy = isFlight ? 1 : 1 - player.squash * 0.16;
-    ctx.scale(sx, sy);
+    const sy = isFlight ? (gravityDirection === -1 ? -1 : 1) : 1 - player.squash * 0.16;
     ctx.rotate(player.rotation);
+    ctx.scale(sx, sy);
 
-    // 2a. Flight-mode underside booster flame & compact thruster bell (fires directly underneath!)
+    // 2a. Flight-mode booster flame & thruster bell (underside normally; flips to TOP when inverted!)
     if (isFlight && !isRewinding) {
       const power = Math.max(0, Math.min(1, player.thrusterPower));
       if (power > 0.03) {
@@ -1111,10 +1477,10 @@ export class GameRenderer {
         const nozzleY = half + 4;
 
         ctx.save();
-        // Outer solar-orange flame cone pointing straight down beneath the booster
-        ctx.shadowColor = '#ff9f1c';
+        // Outer plasma flame cone (icy cyan-violet in Cryo Spire, molten amber in Solar Forge)
+        ctx.shadowColor = isCryoSpire ? '#38e8ff' : '#ff9f1c';
         ctx.shadowBlur = 18 * power;
-        ctx.fillStyle = '#ff5722';
+        ctx.fillStyle = isCryoSpire ? '#7c5cff' : '#ff5722';
         ctx.globalAlpha = 0.9 * power;
         ctx.beginPath();
         ctx.moveTo(-flameW, nozzleY);
@@ -1123,8 +1489,8 @@ export class GameRenderer {
         ctx.closePath();
         ctx.fill();
 
-        // Mid golden plasma jet
-        ctx.fillStyle = '#ffd166';
+        // Mid plasma jet
+        ctx.fillStyle = isCryoSpire ? '#38e8ff' : '#ffd166';
         ctx.beginPath();
         ctx.moveTo(-flameW * 0.65, nozzleY);
         ctx.lineTo(0, nozzleY + flameLen * 0.74);
@@ -1134,7 +1500,7 @@ export class GameRenderer {
 
         // White-hot inner core
         ctx.shadowBlur = 0;
-        ctx.fillStyle = '#fff9db';
+        ctx.fillStyle = isCryoSpire ? '#f0fdff' : '#fff9db';
         ctx.beginPath();
         ctx.moveTo(-flameW * 0.32, nozzleY);
         ctx.lineTo(0, nozzleY + flameLen * 0.44);
@@ -1144,13 +1510,13 @@ export class GameRenderer {
         ctx.restore();
       }
 
-      // Sleek underside booster nozzle + rear aero fin mounted to the cyber cube
+      // Sleek booster nozzle + rear aero fin mounted to the cyber cube
       ctx.save();
-      ctx.fillStyle = '#3b1c12';
-      ctx.strokeStyle = isSolarForge ? '#ff9f1c' : '#00f0ff';
+      ctx.fillStyle = isCryoSpire ? '#112545' : '#3b1c12';
+      ctx.strokeStyle = isSolarForge ? '#ff9f1c' : '#38e8ff';
       ctx.lineWidth = 1.6;
 
-      // Underside thruster bell
+      // Thruster bell
       ctx.beginPath();
       ctx.moveTo(-8, half - 1);
       ctx.lineTo(-11, half + 5);
@@ -1172,9 +1538,21 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Outer neon cube frame (warm solar-gold trim in Solar Forge, iconic cyan in Neon Circuit)
-    const primaryCol = isRewinding ? '#ff2d78' : isSolarForge ? '#ffd166' : '#00f0ff';
-    const secondaryCol = isRewinding ? '#00f0ff' : isSolarForge ? '#ff6b1a' : '#2563eb';
+    // Outer neon cube frame (themed per world)
+    const primaryCol = isRewinding
+      ? '#ff2d78'
+      : isSolarForge
+        ? '#ffd166'
+        : isCryoSpire
+          ? '#a5f3fc'
+          : '#00f0ff';
+    const secondaryCol = isRewinding
+      ? '#00f0ff'
+      : isSolarForge
+        ? '#ff6b1a'
+        : isCryoSpire
+          ? '#6366f1'
+          : '#2563eb';
     ctx.shadowColor = primaryCol;
     ctx.shadowBlur = isRewinding ? 20 : 16;
     const cubeGrad = ctx.createLinearGradient(-half, -half, half, half);
@@ -1187,16 +1565,22 @@ export class GameRenderer {
 
     // Inner dark cyber core
     ctx.shadowBlur = 0;
-    ctx.fillStyle = isSolarForge ? '#1c0c08' : '#071124';
+    ctx.fillStyle = isSolarForge ? '#1c0c08' : isCryoSpire ? '#07142b' : '#071124';
     ctx.beginPath();
     ctx.roundRect(-half + 5, -half + 5, player.size - 10, player.size - 10, 3);
     ctx.fill();
 
     // Glowing geometric visor eyes + core emblem (gives the cube personality!)
-    ctx.fillStyle = isRewinding ? '#ff2d78' : isSolarForge ? '#fff3b0' : '#00f5a0';
+    ctx.fillStyle = isRewinding
+      ? '#ff2d78'
+      : isSolarForge
+        ? '#fff3b0'
+        : isCryoSpire
+          ? '#e0f2fe'
+          : '#00f5a0';
     ctx.fillRect(-half + 9, -half + 11, 8, 8);
     ctx.fillRect(half - 17, -half + 11, 8, 8);
-    ctx.fillStyle = isSolarForge ? '#ff9f1c' : '#00f0ff';
+    ctx.fillStyle = isSolarForge ? '#ff9f1c' : isCryoSpire ? '#38e8ff' : '#00f0ff';
     ctx.fillRect(-half + 10, half - 14, player.size - 20, 4);
 
     // Respawn hologram flash outline

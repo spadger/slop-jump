@@ -70,6 +70,39 @@ const SOLAR_LEAD_3: Array<number | null> = [
   86, null, 81, 86, 89, null, 86, 84, 81, null, 84, 86, 81, null, 77, null,
 ];
 
+// ---------- TRACK 3: CRYO INVERSION (136 BPM, F# Minor Glacial Cyber-Trance) ----------
+// Progression A (Zones 1, 2 & 4): F#m -> D -> A -> E
+const CRYO_PROG_A = [
+  { root: 42, chord: [54, 57, 61, 66] }, // F#m
+  { root: 38, chord: [50, 54, 57, 62] }, // D
+  { root: 45, chord: [57, 61, 64, 69] }, // A
+  { root: 40, chord: [52, 56, 59, 64] }, // E
+];
+
+// Progression B (Zone 3 Bifurcation Rift lift): Bm -> D -> F#m -> C#
+const CRYO_PROG_B = [
+  { root: 35, chord: [47, 50, 54, 59] }, // Bm
+  { root: 38, chord: [50, 54, 57, 62] }, // D
+  { root: 42, chord: [54, 57, 61, 66] }, // F#m
+  { root: 37, chord: [49, 53, 56, 61] }, // C#
+];
+
+const CRYO_ARP_ORDER = [3, 2, 1, 0, 2, 3, 1, 2, 3, 1, 0, 2, 3, 2, 0, 1];
+const CRYO_BASS_STEPS = new Set([1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15]); // rolling trance offbeats!
+
+const CRYO_LEAD_1: Array<number | null> = [
+  78, null, 81, null, 85, null, 81, null, 76, null, 78, null, 81, null, null, null,
+];
+const CRYO_LEAD_2: Array<number | null> = [
+  85, null, 83, null, 81, null, 83, 85, 88, null, 85, null, 81, null, 78, null,
+];
+const CRYO_LEAD_3: Array<number | null> = [
+  90, null, 88, null, 85, null, 88, 90, 93, null, 90, null, 88, null, 85, null,
+];
+const CRYO_LEAD_4: Array<number | null> = [
+  93, null, 90, 93, 97, null, 93, 90, 88, null, 90, 93, 90, null, 85, null,
+];
+
 export class CyberAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -420,19 +453,33 @@ export class CyberAudioEngine {
     }
 
     const isSolar = this.musicTrack === 'solar-forge';
-    const prog = isSolar
-      ? zoneIndex === 1
-        ? SOLAR_PROG_B
-        : SOLAR_PROG_A
-      : zoneIndex === 3
-        ? PROG_B
-        : PROG_A;
+    const isCryo = this.musicTrack === 'cryo-spire';
+    const prog = isCryo
+      ? zoneIndex === 2
+        ? CRYO_PROG_B
+        : CRYO_PROG_A
+      : isSolar
+        ? zoneIndex === 1
+          ? SOLAR_PROG_B
+          : SOLAR_PROG_A
+        : zoneIndex === 3
+          ? PROG_B
+          : PROG_A;
     const chordObj = prog[bar % prog.length];
 
     // Pick actual song note (lead if present, otherwise arp) pitched slightly up for fast-rewind tape feel
-    const arpIdx = (isSolar ? SOLAR_ARP_ORDER : ARP_ORDER)[stepInBar];
+    const arpIdx = (isCryo ? CRYO_ARP_ORDER : isSolar ? SOLAR_ARP_ORDER : ARP_ORDER)[stepInBar];
     let leadPattern: Array<number | null> | null = null;
-    if (isSolar) {
+    if (isCryo) {
+      leadPattern =
+        zoneIndex === 0
+          ? CRYO_LEAD_1
+          : zoneIndex === 1
+            ? CRYO_LEAD_2
+            : zoneIndex === 2
+              ? CRYO_LEAD_3
+              : CRYO_LEAD_4;
+    } else if (isSolar) {
       leadPattern = zoneIndex === 0 ? SOLAR_LEAD_1 : zoneIndex === 1 ? SOLAR_LEAD_2 : SOLAR_LEAD_3;
     } else {
       leadPattern =
@@ -538,6 +585,10 @@ export class CyberAudioEngine {
 
     if (this.musicTrack === 'solar-forge') {
       this.scheduleSolarForgeStep(step, time, stepDur);
+      return;
+    }
+    if (this.musicTrack === 'cryo-spire') {
+      this.scheduleCryoSpireStep(step, time, stepDur);
       return;
     }
 
@@ -682,6 +733,77 @@ export class CyberAudioEngine {
         stepDur * 14,
         0.055,
       );
+    }
+  }
+
+  /**
+   * Level 3 distinct cyber-synth track: 136 BPM F# minor Cryo Inversion cyber-trance.
+   * Rolling offbeat trance bass, sparkling descending crystalline arps, and soaring glacial leads.
+   */
+  private scheduleCryoSpireStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(3, zoneIndex);
+
+    const prog = zoneIndex === 2 ? CRYO_PROG_B : CRYO_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Driving 136 BPM 4-on-the-floor kick
+    if (stepInBar % 4 === 0) {
+      this.triggerKick(time, zoneIndex >= 2 ? 0.54 : 0.48);
+    }
+
+    // 2. Crisp glacial clap/snare on beats 2 & 4 (from Bar 4 onward)
+    if (bar >= 4 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 2 ? 0.27 : 0.21);
+    }
+
+    // 3. Shimmering trance hi-hats (open on offbeats, sparkling 16ths in Zones 2–4)
+    if (zoneIndex === 0) {
+      if (stepInBar % 4 === 2) this.triggerHat(time, 0.11, 0.065);
+    } else {
+      const accent = stepInBar % 4 === 2;
+      this.triggerHat(time, accent ? 0.13 : 0.045, accent ? 0.075 : 0.022);
+    }
+
+    // 4. Rolling 16th-note trance offbeat bass (ducked on the kick!)
+    if (CRYO_BASS_STEPS.has(stepInBar)) {
+      const isHigh = stepInBar % 4 === 2;
+      const bassMidi = chordObj.root + (isHigh ? 12 : 0);
+      const cutoff = zoneIndex >= 2 ? 1850 : 1350;
+      this.triggerBass(time, midiToFreq(bassMidi), stepDur * 0.92, cutoff);
+    }
+
+    // 5. Crystalline descending 16th-note ice arpeggio (+1 octave shimmer)
+    const arpIdx = CRYO_ARP_ORDER[stepInBar];
+    const arpOct = zoneIndex === 3 && stepInBar % 2 === 0 ? 24 : 12;
+    this.triggerArp(time, midiToFreq(chordObj.chord[arpIdx] + arpOct), stepDur * 0.85, 0.12);
+
+    // 6. Soaring glacial synth lead across all 4 zones (starts Bar 4)
+    if (bar >= 4) {
+      const pattern =
+        zoneIndex === 0
+          ? CRYO_LEAD_1
+          : zoneIndex === 1
+            ? CRYO_LEAD_2
+            : zoneIndex === 2
+              ? CRYO_LEAD_3
+              : CRYO_LEAD_4;
+      const leadMidi = pattern[stepInBar];
+      if (leadMidi !== null) {
+        const lift = bar % 4 === 3 && stepInBar >= 10 ? 2 : 0;
+        this.triggerLead(time, midiToFreq(leadMidi + lift), stepDur * 1.9, zoneIndex === 3 ? 0.155 : 0.125);
+      }
+    }
+
+    // 7. Ethereal glassy ice pad chord every 2 bars
+    if (stepInBar === 0 && bar % 2 === 0) {
+      this.triggerPadChord(time, [chordObj.chord[0] + 12, chordObj.chord[2] + 12], stepDur * 16, 0.05);
     }
   }
 

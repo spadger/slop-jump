@@ -22,10 +22,11 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 - `src/audio.ts` — Procedural Web Audio API 128 BPM cyber-synth sequencer + SFX engine. Musical sections align to the active level's `zoneStartBars`.
 - `src/particles.ts` — Object-pooled particle system (340 slots, zero GC churn in hot loop).
 - `src/storage.ts` — Browser `localStorage` persistence (`pulse_vector_progress_v1`) wrapped in `try/catch` with an automatic in-memory fallback.
-- `src/levels/builder.ts` — Beat-based `LevelBuilder` DSL and composite obstacle primitives (runner + flight gates/pillars/islands).
+- `src/levels/builder.ts` — Beat-based `LevelBuilder` DSL and composite obstacle primitives (runner + flight gates/pillars/islands/tunnels/split routes).
 - `src/levels/level1.ts` — Level 1 (`01 // NEON CIRCUIT`, runner mode, 48 bars / 90.0 s at 128 BPM, 4 checkpoints).
 - `src/levels/level2.ts` — Level 2 (`02 // SOLAR FORGE`, hold-to-thrust flight mode, 30 bars / 60.0 s at 120 BPM, 0 checkpoints).
-- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
+- `src/levels/level3.ts` — Level 3 (`03 // CRYO INVERSION`, upside-down flight mode, 51 bars / 90.0 s at 136 BPM, 3 hard-route-gated checkpoints).
+- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
 - `public/assets/` — Splash art (`title-hero.png`, `victory-hero.png`).
 
 ## Gameplay Rules (Preserve Unless Explicitly Changed)
@@ -81,6 +82,26 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **Level 2 physics (`FIXED_DT = 1/120` s):** `gravity = 1050` px/s², `thrustAccel = 2550` px/s² (`+1500` net climb while Space is held), vertical speed clamped to `[-340, +390]` px/s, corridor height `484` px (`11` tiles), mid-air spawn & rewind hover altitude `spawnY = 218` px. `lethalBounds: true` — touching either the molten floor or overhead ceiling costs 1 life (rendered with crimson-orange hazard teeth). Static forge pillars use a `6` px forgiveness inset and cost 1 life on contact.
 - **Booster visuals & audio:** Holding Space fires a flickering solar-orange/gold/white plasma flame + ember particles directly underneath the cube's under-mounted thruster nozzle along with a smooth booster jet hum (`audio.setThrusterActive`).
 - **Course:** 23 static obstacle formations across 30 bars (no moving obstacles) — 4 s open hover runway, single pillars, 4.5–3.5 tile Flappy-style gates spaced every 1–1.25 bars, rising/diving slalom waves across the 11-tile sky, floating choice islands, and a stepped 2-chamber plasma conduit tunnel.
+
+## Level 3 Current Summary
+
+- **File:** `src/levels/level3.ts` (`03 // CRYO INVERSION`)
+- **Mode / Theme / Track:** `flight` (upside-down hold-to-thrust) · `cryo-spire` (glacial midnight sky, flowing aurora ribbons, rising frost motes, diamond prism moon, jagged ice spires, frosted sapphire-violet barriers) · 136 BPM F# minor cyber-trance
+- **Duration:** `90.0` seconds (`51` bars at 136 BPM, `36,000` px at `400` px/s)
+- **Inverted gravity (`gravityDirection: -1`):** Gravity (`1050` px/s²) pulls **upward** toward the ceiling; holding `Space` fires a **top-mounted** cyan-violet plasma booster (`2550` px/s², `-1500` net) to push **downward** (with upward flame & particles). Floor (`y = 0`) and ceiling (`484` px / `11` tiles) are both lethal (`lethalBounds: true`); spawns mid-air at `y = 222` px.
+- **Tight altitude tunnels (`flightTunnel`):** 3 sustained precision tunnels — straight 12-tile tunnel (`2.85` tiles tall), 2-stage stepped cryo conduit (`2.75` tiles tall), and climax 14-tile precision tunnel (`2.6` tiles tall).
+- **Dual-route splits with hard-route checkpoints (`splitRoute`):** 3 risk/reward forks (Bars 11, 24.5, 36) splitting into a wide `EASY ROUTE` (~4.75 tiles, no checkpoint) vs a tight `HARD · CP` weave (3 staggered interior baffles, `2.65`-tile gaps) with a vertically gated checkpoint (`minY`/`maxY`/`spawnY`) right at the hard-lane exit.
+
+## Planned Future Flight Mechanics (Backlog — Do Not Implement Until Asked)
+
+Remember these mechanics for later Flappy-Bird-style flight levels:
+
+1. Sections where gravity inverts mid-level.
+2. Sections with stronger or weaker gravity.
+3. Moving obstacles.
+4. Sections where the camera rotates (e.g. rocking 45 degrees back and forth).
+5. Collectibles on each level (collect 3 to earn an extra life).
+6. Sections where the booster is unavailable, requiring the player to gain enough altitude beforehand to glide through.
 
 ## Testing & Verification
 

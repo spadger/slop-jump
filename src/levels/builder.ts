@@ -1,4 +1,4 @@
-import type { Checkpoint, Obstacle } from '../types';
+import type { Checkpoint, Obstacle, RouteMarker } from '../types';
 
 export const TILE = 44;
 
@@ -6,6 +6,7 @@ export class LevelBuilder {
   private nextId = 1;
   private obstacles: Obstacle[] = [];
   private checkpoints: Checkpoint[] = [];
+  private routeMarkers: RouteMarker[] = [];
   readonly beatPx: number;
   readonly barPx: number;
 
@@ -393,12 +394,133 @@ export class LevelBuilder {
     return this;
   }
 
-  build(): { obstacles: Obstacle[]; checkpoints: Checkpoint[] } {
+  /**
+   * Sustained tight-altitude flight tunnel: thick lower & upper cryo walls forming a
+   * long horizontal corridor of gapHeightTiles across lengthTiles.
+   */
+  flightTunnel(
+    bar: number,
+    beat: number,
+    gapBottomTiles: number,
+    gapHeightTiles: number,
+    lengthTiles = 10,
+    ceilingTiles = 11,
+  ): this {
+    return this.flightGate(bar, beat, gapBottomTiles, gapHeightTiles, ceilingTiles, lengthTiles);
+  }
+
+  /**
+   * Dual-route split section: a solid horizontal divider splits the 11-tile sky into an
+   * easier wide corridor and a harder tight corridor with interior baffle pillars and a
+   * route-gated checkpoint waiting right at the exit of the hard lane!
+   */
+  splitRoute(opts: {
+    bar: number;
+    beat?: number;
+    lengthTiles?: number;
+    hardLane: 'upper' | 'lower';
+    checkpointIndex: number;
+    zoneName: string;
+    ceilingTiles?: number;
+  }): this {
+    const {
+      bar,
+      beat = 0,
+      lengthTiles = 22,
+      hardLane,
+      checkpointIndex,
+      zoneName,
+      ceilingTiles = 11,
+    } = opts;
+
+    const startX = this.xAt(bar, beat);
+    const totalW = Math.round(lengthTiles * TILE);
+    // Horizontal divider beam placed cleanly near mid-corridor (y = 5.0..6.0 tiles)
+    const divBottomTile = hardLane === 'upper' ? 5.0 : 4.75;
+    const divHeightTile = 1.15;
+    const divTopTile = divBottomTile + divHeightTile;
+
+    // 1. Solid horizontal divider beam
+    this.obstacles.push({
+      id: this.nextId++,
+      type: 'block',
+      x: startX,
+      y: Math.round(divBottomTile * TILE),
+      w: totalW,
+      h: Math.round(divHeightTile * TILE),
+    });
+
+    // 2. Interior tight baffle pillars inside the HARD lane ONLY (2.65–2.75 tile precision gaps)
+    const baffleW = Math.round(1.5 * TILE);
+    const hardMinTile = hardLane === 'upper' ? divTopTile : 0;
+    const hardMaxTile = hardLane === 'upper' ? ceilingTiles : divBottomTile;
+    const hardHeight = hardMaxTile - hardMinTile; // ~4.75–4.85 tiles
+    const hardGap = 2.65; // tight precision weave!
+    const protrude = Math.max(0.9, hardHeight - hardGap); // ~2.1 tiles protruding inward
+
+    // Three staggered alternating baffles across the hard lane
+    const fracPositions = [0.22, 0.52, 0.8];
+    fracPositions.forEach((frac, idx) => {
+      const bx = startX + Math.round(totalW * frac) - Math.round(baffleW * 0.5);
+      const attachBottom = idx % 2 === 0;
+      const by = attachBottom ? hardMinTile : hardMaxTile - protrude;
+      this.obstacles.push({
+        id: this.nextId++,
+        type: 'block',
+        x: bx,
+        y: Math.round(by * TILE),
+        w: baffleW,
+        h: Math.round(protrude * TILE),
+      });
+    });
+
+    // 3. Entrance route signposts so the player can read EASY vs HARD · CP well ahead
+    const markerX = startX - Math.round(1.8 * TILE);
+    const upperMidY = Math.round(((divTopTile + ceilingTiles) * 0.5) * TILE);
+    const lowerMidY = Math.round((divBottomTile * 0.5) * TILE);
+    this.routeMarkers.push(
+      {
+        x: markerX,
+        y: hardLane === 'upper' ? upperMidY : lowerMidY,
+        label: `HARD · CP ${checkpointIndex + 1}`,
+        variant: 'hard',
+      },
+      {
+        x: markerX,
+        y: hardLane === 'upper' ? lowerMidY : upperMidY,
+        label: 'EASY ROUTE',
+        variant: 'easy',
+      },
+    );
+
+    // 4. Route-gated Checkpoint positioned right at the exit of the HARD lane!
+    const cpX = startX + totalW + Math.round(0.6 * TILE);
+    const cpMinY = Math.round((hardMinTile + 0.1) * TILE);
+    const cpMaxY = Math.round((hardMaxTile - 0.1) * TILE);
+    const cpSpawnY = Math.round(((hardMinTile + hardMaxTile) * 0.5 - 0.45) * TILE);
+
+    this.checkpoints.push({
+      index: checkpointIndex,
+      x: cpX,
+      label: `CP ${checkpointIndex + 1}`,
+      zoneName,
+      activated: false,
+      minY: cpMinY,
+      maxY: cpMaxY,
+      spawnY: cpSpawnY,
+    });
+
+    return this;
+  }
+
+  build(): { obstacles: Obstacle[]; checkpoints: Checkpoint[]; routeMarkers: RouteMarker[] } {
     this.obstacles.sort((a, b) => a.x - b.x);
     this.checkpoints.sort((a, b) => a.x - b.x);
+    this.routeMarkers.sort((a, b) => a.x - b.x);
     return {
       obstacles: this.obstacles,
       checkpoints: this.checkpoints,
+      routeMarkers: this.routeMarkers,
     };
   }
 }
