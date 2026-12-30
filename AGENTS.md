@@ -14,7 +14,8 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 
 ## Project Layout
 
-- `.github/workflows/deploy.yml` — GitHub Actions CI/CD workflow that builds `dist/` (with sourcemaps) on pushes/PRs to `main` and publishes to GitHub Pages on `main` pushes and manual dispatches.
+- `.github/workflows/ci.yml` — Read-only pull request CI check running `npm ci` and `npm run build` (`tsc --noEmit && vite build`) without deploying.
+- `.github/workflows/deploy.yml` — GitHub Pages deployment workflow triggered only on pushes to `main` (and manual dispatches) to build `dist/` (with sourcemaps) and publish.
 
 - `index.html` — Single-canvas shell, top HUD progress bar, welcome screen, pause modal, and level-complete screen.
 - `src/base.css` & `src/style.css` — Base reset and cyber-neon design tokens (`Cabinet Grotesk` display + `Satoshi` UI via Fontshare, 4 px spacing scale, fluid `clamp()` type scale).
