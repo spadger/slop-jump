@@ -2,9 +2,9 @@ export type GameScreen = 'welcome' | 'playing' | 'paused' | 'respawning' | 'fini
 
 export type LevelMode = 'runner' | 'flight';
 
-export type WorldTheme = 'neon-circuit' | 'solar-forge' | 'cryo-spire';
+export type WorldTheme = 'neon-circuit' | 'solar-forge' | 'cryo-spire' | 'void-prism';
 
-export type MusicTrackId = 'neon-circuit' | 'solar-forge' | 'cryo-spire';
+export type MusicTrackId = 'neon-circuit' | 'solar-forge' | 'cryo-spire' | 'phase-rift';
 
 export type ObstacleType =
   | 'spike'
@@ -41,6 +41,8 @@ export interface Checkpoint {
   maxY?: number;
   /** Optional respawn hover altitude (world Y px) for flight checkpoints */
   spawnY?: number;
+  /** Optional gravity polarity restored on respawn (used by gravity-flip levels & debug checkpoints) */
+  spawnGravityDirection?: 1 | -1;
   /** True for playtest debug checkpoints placed via key `1` */
   isDebug?: boolean;
 }
@@ -65,12 +67,16 @@ export interface ZoneTheme {
 }
 
 export interface FlightPhysicsConfig {
+  /** Flight control scheme: hold Space to thrust (Levels 2-3) or tap Space to invert gravity (Level 4) */
+  controlMode?: 'hold-thrust' | 'gravity-flip';
   /** Gravity acceleration magnitude in px/sec^2 */
   gravity: number;
-  /** Booster acceleration magnitude in px/sec^2 (net thrust = thrustAccel - gravity) */
+  /** Booster acceleration magnitude in px/sec^2 (net thrust = thrustAccel - gravity; unused in gravity-flip) */
   thrustAccel: number;
-  /** Gravity polarity: 1 = normal downward gravity, -1 = upside-down upward gravity (Space pushes down) */
+  /** Initial gravity polarity: 1 = normal downward gravity, -1 = upside-down upward gravity */
   gravityDirection?: 1 | -1;
+  /** Velocity braking multiplier applied on gravity flip when moving opposite to the new gravity pull */
+  flipBrakeFactor?: number;
   /** Maximum upward vertical speed in px/sec */
   maxVyUp: number;
   /** Maximum downward vertical speed in px/sec (negative) */
@@ -133,10 +139,14 @@ export interface PlayerState {
   jumpBufferTimer: number;
   squash: number;
   respawnFlash: number;
-  /** True while holding Space in flight mode to fire the underside booster */
+  /** True while holding Space in flight mode to fire the booster */
   thrusterActive: boolean;
-  /** Smooth 0..1 intensity for rendering the underside booster flame */
+  /** Smooth 0..1 intensity for rendering the booster flame */
   thrusterPower: number;
+  /** Active runtime gravity polarity: 1 = pulls downward, -1 = pulls upward */
+  gravityDirection: 1 | -1;
+  /** Smooth 1..0 pulse timer fired when the player inverts gravity */
+  flipFlash: number;
   trail: TrailPoint[];
 }
 

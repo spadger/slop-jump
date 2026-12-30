@@ -20,13 +20,14 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 - `src/game.ts` — Fixed-timestep (`1/120` s) physics engine, collision resolution, 4-checkpoint & 4-lives state machine, HUD/screen bindings, and deterministic test hooks.
 - `src/renderer.ts` — HiDPI 2D Canvas renderer (parallax skyline, beat-reactive synthwave floor grid, obstacles, checkpoints, finish portal, cube trail, compact FPS overlay).
 - `src/audio.ts` — Procedural Web Audio API 128 BPM cyber-synth sequencer + SFX engine. Musical sections align to the active level's `zoneStartBars`.
-- `src/particles.ts` — Object-pooled particle system (340 slots, zero GC churn in hot loop).
+- `src/particles.ts` — Object-pooled particle system (600 slots, squares/rings/velocity-sparks/4-point stars, zero GC churn in hot loop).
 - `src/storage.ts` — Browser `localStorage` persistence (`pulse_vector_progress_v1`) wrapped in `try/catch` with an automatic in-memory fallback.
-- `src/levels/builder.ts` — Beat-based `LevelBuilder` DSL and composite obstacle primitives (runner + flight gates/pillars/islands/tunnels/split routes).
+- `src/levels/builder.ts` — Beat-based `LevelBuilder` DSL and composite obstacle primitives (runner + flight gates/pillars/islands/tunnels/split routes/spires).
 - `src/levels/level1.ts` — Level 1 (`01 // NEON CIRCUIT`, runner mode, 48 bars / 90.0 s at 128 BPM, 4 checkpoints).
 - `src/levels/level2.ts` — Level 2 (`02 // SOLAR FORGE`, hold-to-thrust flight mode, 30 bars / 60.0 s at 120 BPM, 0 checkpoints).
 - `src/levels/level3.ts` — Level 3 (`03 // CRYO INVERSION`, upside-down flight mode, 51 bars / 90.0 s at 136 BPM, 3 hard-route-gated checkpoints).
-- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
+- `src/levels/level4.ts` — Level 4 (`04 // PHASE RIFT`, tap-to-flip gravity flight mode, 50 bars / 90.9 s at 132 BPM, 3 checkpoints across 2 hard-vs-easy split routes + midpoint).
+- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
 - `public/assets/` — Splash art (`title-hero.png`, `victory-hero.png`).
 
 ## Gameplay Rules (Preserve Unless Explicitly Changed)
@@ -44,7 +45,7 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
    - Pause: `Esc` or `P`. Fullscreen toggle: `F`.
    - Debug playtest checkpoint: press `1` during active gameplay (`screen === 'playing'`) to place a single distinct amber-gold debug checkpoint (`DBG`, dashed beam + circular reticle + circular gold HUD dot) at the player's current `(x, y)` position, replacing any previous debug checkpoint. It always persists even when all 4 lives are lost (restoring all 4 lives at `DBG` so you can keep playtesting without rerunning from the start).
 5. **Top progress bar:** Displays percentage, elapsed / total time, and 4 checkpoint diamond markers that light up when passed.
-6. **Progress persistence & finish celebration:** Crossing the Finish Portal saves completion immediately and plays a 1.45-second spinning spiral-warp celebration (accelerating spin into the portal core, rotating neon starburst rays, concentric shockwave rings, and particle fireworks) before opening the Victory screen. Saves `completedLevels`, `currentLevelId`, `bestProgress`, `bestLivesLeft`, and `muted` to `localStorage`.
+6. **Progress persistence & 3-act finish spectacle:** Crossing the Finish Portal saves completion immediately and plays a 2.35-second 3-act warp spectacle (full-viewport hyperspace warp star-streaks, accelerating multi-ghost cube spiral into the portal core, 24 rotating volumetric prism light-beams, 5 counter-rotating energy rings, full-screen supernova shockwaves + star/spark firework barrages, and a glowing `WARP COMPLETE` emblem) with a synced riser-to-supernova audio fanfare before opening the Victory screen. Saves `completedLevels`, `currentLevelId`, `bestProgress`, `bestLivesLeft`, and `muted` to `localStorage`.
 
 ## Physics & Level-Design Invariants
 
@@ -93,6 +94,15 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **Tight altitude tunnels (`flightTunnel`):** 3 sustained precision tunnels — straight 12-tile tunnel (`2.85` tiles tall), 2-stage stepped cryo conduit (`2.75` tiles tall), and climax 14-tile precision tunnel (`2.6` tiles tall).
 - **Dual-route splits with hard-route checkpoints (`splitRoute`):** 3 risk/reward forks (Bars 11, 24.5, 36) splitting into a wide `EASY ROUTE` (~4.75 tiles, no checkpoint) vs a `HARD · CP` weave (3 short staggered interior baffles leaving `3.6`, `3.45`, and `3.3`-tile gaps) with a vertically gated checkpoint (`minY`/`maxY`/`spawnY`) right at the hard-lane exit.
 - **Crystalline stalagmites & stalactites (`stalagmite`, `stalactite`):** Large tapered multi-faceted ice spires with triangular collision filling 3 wide open stretches (Bars 8.0/8.6 after Tunnel 1, Bars 26.8/27.4 after CP 2, and Bars 42.65/43.3 after Tunnel 3).
+
+## Level 4 Current Summary
+
+- **File:** `src/levels/level4.ts` (`04 // PHASE RIFT`)
+- **Mode / Theme / Track:** `flight` (`controlMode: 'gravity-flip'`) · `void-prism` (ultraviolet cosmos, live polarity-reactive gravity-field filaments, quantum gyroscope prism core, hovering obsidian obelisks, amethyst prism spires & gold-seamed monolith barriers) · 132 BPM E-minor cyber-electro (`phase-rift`)
+- **Duration:** `90.9` seconds (`50` bars at 132 BPM, `35,455` px at `390` px/s)
+- **Tap-to-Flip Gravity (`controlMode: 'gravity-flip'`):** Each press of `Space` / `ArrowUp` / `W` / Click / Touch inverts `player.gravityDirection` (`1` ↔ `-1`) with `gravity = 1320` px/s², `flipBrakeFactor = 0.55` turnaround braking when reversing momentum, and `maxVy = ±350` px/s. Both floor (`y = 0`) and ceiling (`484` px / `11` tiles) are lethal (`lethalBounds: true`); spawns mid-air at `y = 222` px.
+- **Polarity visuals & audio:** Cube frame, trail, directional pull chevron (`▼`/`▲`), and background gravity filaments shift between magenta-gold (pulling down) and electric cyan-mint (pulling up), emitting a polarity shockwave burst (`emitPolarityFlip`) and synth sweep (`playGravityFlip`) on every flip.
+- **Checkpoints & Dual-Route Splits:** 3 checkpoints across 2 hard-vs-easy split routes plus a midpoint safety net — **Split 1** (Bar 11, ~22%: wide lower `EASY ROUTE` vs upper `HARD · CP 1` weave), **CP 2** (Bar 25, ~50% standard full-height checkpoint), and **Split 2** (Bar 34, ~68%: wide upper `EASY ROUTE` vs lower `HARD · CP 3` weave), interwoven with oscillating prism tunnels, floating islands, and 3 staggered amethyst stalactite/stalagmite pairs.
 
 ## Planned Future Flight Mechanics (Backlog — Do Not Implement Until Asked)
 

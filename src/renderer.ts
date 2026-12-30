@@ -85,31 +85,40 @@ export class GameRenderer {
 
   render(frame: RenderFrameInput): void {
     const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const { width, height } = this;
     const groundY = this.getGroundYForLevel(frame.level);
     const worldTheme: WorldTheme = frame.level.worldTheme ?? 'neon-circuit';
     const isSolarForge = worldTheme === 'solar-forge';
     const isCryoSpire = worldTheme === 'cryo-spire';
+    const isVoidPrism = worldTheme === 'void-prism';
     const isFlight = frame.level.mode === 'flight';
-    const gravityDirection: 1 | -1 = frame.level.flightConfig?.gravityDirection ?? 1;
+    const isFlipMode = Boolean(isFlight && frame.level.flightConfig?.controlMode === 'gravity-flip');
+    const gravityDirection: 1 | -1 = isFlight
+      ? frame.player.gravityDirection
+      : (frame.level.flightConfig?.gravityDirection ?? 1);
 
     ctx.save();
     ctx.translate(frame.shakeX, frame.shakeY);
 
-    // 1. Sky gradient + stars/embers/aurora + beat-reactive horizon motif
+    // 1. Sky gradient + stars/embers/aurora/gravity-filaments + beat-reactive horizon motif
     if (isSolarForge) {
       this.drawSolarForgeSky(ctx, width, height, groundY, frame);
     } else if (isCryoSpire) {
       this.drawCryoSpireSky(ctx, width, height, groundY, frame);
+    } else if (isVoidPrism) {
+      this.drawVoidPrismSky(ctx, width, height, groundY, frame, gravityDirection);
     } else {
       this.drawSky(ctx, width, height, groundY, frame);
     }
 
-    // 2. Parallax skyline / forge megastructures / glacial crystal spires
+    // 2. Parallax skyline / forge megastructures / glacial spires / floating prism monoliths
     if (isSolarForge) {
       this.drawSolarForgeSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else if (isCryoSpire) {
       this.drawCryoSpireSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
+    } else if (isVoidPrism) {
+      this.drawVoidPrismSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else {
       this.drawParallaxSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
     }
@@ -156,6 +165,8 @@ export class GameRenderer {
       frame.cameraYOffset,
       frame.time,
       ceilingHeightPx,
+      frame.finishProgress,
+      frame.zone,
     );
     this.drawObstacles(
       ctx,
@@ -169,7 +180,7 @@ export class GameRenderer {
       worldTheme,
     );
 
-    // 5. Particles (+ celebratory Finish Portal warp vortex rays/rings when finishing!)
+    // 5. Particles (+ dramatic 3-act Finish Portal warp spectacle when finishing!)
     if (frame.finishProgress > 0) {
       this.drawPortalCelebration(
         ctx,
@@ -185,7 +196,7 @@ export class GameRenderer {
     }
     frame.particles.render(ctx, frame.cameraX, groundY, frame.cameraYOffset);
 
-    // 6. Player cube / thruster pod + neon trail (or holographic rewind ghost / ready-hold ring)
+    // 6. Player cube / thruster pod / polarity core + neon trail (or rewind ghost / ready-hold ring)
     if (frame.player.alive || frame.rewindMode === 'rewinding') {
       this.drawPlayer(
         ctx,
@@ -197,6 +208,7 @@ export class GameRenderer {
         frame.rewindMode,
         frame.holdRemaining,
         isFlight,
+        isFlipMode,
         worldTheme,
         gravityDirection,
         frame.time,
@@ -590,6 +602,178 @@ export class GameRenderer {
     }
   }
 
+  private drawVoidPrismSky(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    groundY: number,
+    frame: RenderFrameInput,
+    gravityDirection: 1 | -1,
+  ): void {
+    const grad = ctx.createLinearGradient(0, 0, 0, groundY);
+    grad.addColorStop(0, frame.zone.skyTop);
+    grad.addColorStop(1, frame.zone.skyBottom);
+    ctx.fillStyle = grad;
+    ctx.fillRect(-16, -16, w + 32, h + 32);
+
+    // Live polarity-reactive vertical gravity-field filaments drifting in the active gravity direction!
+    const polarityCol = gravityDirection === 1 ? 'rgba(255, 79, 216, 0.24)' : 'rgba(0, 245, 212, 0.26)';
+    const filamentParallax = frame.cameraX * 0.06;
+    ctx.save();
+    for (let i = 0; i < 38; i++) {
+      const fx = (((i * 223.7 - filamentParallax) % (w + 40)) + (w + 40)) % (w + 40) - 20;
+      const travel = (frame.time * (48 + (i % 5) * 14) + i * 79.3) % (groundY * 0.92);
+      // Gravity pulling down (+1) -> streaks drift DOWN; pulling up (-1) -> streaks drift UP!
+      const fy = gravityDirection === 1 ? travel + 10 : groundY - travel - 10;
+      const len = 14 + (i % 4) * 7;
+      ctx.strokeStyle = i % 3 === 0 ? 'rgba(255, 190, 11, 0.22)' : polarityCol;
+      ctx.lineWidth = i % 5 === 0 ? 1.8 : 1.1;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx, fy + gravityDirection * len);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Deep ultraviolet nebula bloom behind the quantum gyroscope
+    const cx = w * 0.54;
+    const cy = groundY - Math.min(w, h) * 0.28;
+    const r = Math.min(w, h) * (0.13 + frame.beatPulse * 0.015);
+    const halo = ctx.createRadialGradient(cx, cy, 10, cx, cy, r * 3.4);
+    halo.addColorStop(0, frame.zone.horizonGlow);
+    halo.addColorStop(0.5, gravityDirection === 1 ? 'rgba(255, 79, 216, 0.12)' : 'rgba(0, 245, 212, 0.12)');
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, w, groundY + 10);
+
+    // Colossal Quantum Gyroscope Prism Core (rotates smoothly, tilts with gravity polarity!)
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Outer dashed orbital gyroscope ring
+    ctx.save();
+    ctx.rotate(frame.time * 0.22 * gravityDirection);
+    ctx.strokeStyle = gravityDirection === 1 ? 'rgba(255, 79, 216, 0.3)' : 'rgba(0, 245, 212, 0.32)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([22, 14]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.52, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Mid tilted elliptical orbital ring
+    ctx.save();
+    ctx.rotate(-frame.time * 0.35 * gravityDirection);
+    ctx.strokeStyle = 'rgba(255, 190, 11, 0.28)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.32, r * 0.56, Math.PI * 0.18, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Inner counter-tilted elliptical ring
+    ctx.save();
+    ctx.rotate(frame.time * 0.42 * gravityDirection);
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.35)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.12, r * 0.48, -Math.PI * 0.22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Octagonal prismatic crystal core
+    const coreGrad = ctx.createLinearGradient(0, -r, 0, r);
+    coreGrad.addColorStop(0, gravityDirection === 1 ? '#ff4fd8' : '#00f5d4');
+    coreGrad.addColorStop(0.5, '#a855f7');
+    coreGrad.addColorStop(1, '#ffbe0b');
+    ctx.globalAlpha = 0.28 + frame.beatPulse * 0.13;
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (Math.PI * 2 * k) / 8 + frame.time * 0.18;
+      const px = Math.cos(a) * r * 0.86;
+      const py = Math.sin(a) * r * 0.86;
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawVoidPrismSkyline(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    groundY: number,
+    cameraX: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+    time: number,
+  ): void {
+    // Far faceted cathedral monolith ridges
+    const farSpan = 350;
+    const farOffset = -((cameraX * 0.07) % farSpan);
+    ctx.fillStyle = 'rgba(16, 7, 36, 0.8)';
+    ctx.strokeStyle = zone.gridColor;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(farOffset - farSpan, groundY);
+    for (let x = farOffset - farSpan; x <= w + farSpan * 2; x += farSpan) {
+      ctx.lineTo(x + 60, groundY - 90);
+      ctx.lineTo(x + 110, groundY - 165);
+      ctx.lineTo(x + 175, groundY - 165);
+      ctx.lineTo(x + 225, groundY - 102);
+      ctx.lineTo(x + 290, groundY - 58);
+      ctx.lineTo(x + farSpan, groundY);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.save();
+    ctx.globalAlpha = 0.2 + beatPulse * 0.1;
+    ctx.stroke();
+    ctx.restore();
+
+    // Mid-ground levitating obsidian prism obelisks hovering above magnetic pylons
+    const obeliskSpan = 162;
+    const midOffset = -((cameraX * 0.16) % obeliskSpan);
+    const baseIdx = Math.floor((cameraX * 0.16) / obeliskSpan);
+
+    for (let i = -1; i <= Math.ceil(w / obeliskSpan) + 2; i++) {
+      const ox = midOffset + i * obeliskSpan;
+      const hash = Math.abs(Math.sin((baseIdx + i) * 21.73) * 43758.5453) % 1;
+      const ow = 36 + Math.floor(hash * 34);
+      const oh = 56 + Math.floor(((hash * 7.1) % 1) * 112);
+      const hover = 18 + Math.sin(time * 2.2 + (baseIdx + i) * 1.4) * 8;
+
+      // Ground pylon base
+      ctx.fillStyle = 'rgba(18, 8, 38, 0.9)';
+      ctx.fillRect(ox + ow * 0.2, groundY - 22, ow * 0.6, 22);
+
+      // Hovering faceted obsidian obelisk
+      const obBottom = groundY - 28 - hover;
+      const obTop = obBottom - oh;
+      ctx.beginPath();
+      ctx.moveTo(ox + ow * 0.5, obTop - 16);
+      ctx.lineTo(ox + ow, obTop + 10);
+      ctx.lineTo(ox + ow * 0.85, obBottom);
+      ctx.lineTo(ox + ow * 0.15, obBottom);
+      ctx.lineTo(ox, obTop + 10);
+      ctx.closePath();
+      ctx.fill();
+
+      // Luminous phase energy line running down the obelisk spine
+      ctx.save();
+      ctx.globalAlpha = 0.28 + beatPulse * 0.18;
+      ctx.strokeStyle = (baseIdx + i) % 2 === 0 ? zone.accent : zone.accentSecondary;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ox + ow * 0.5, obTop - 10);
+      ctx.lineTo(ox + ow * 0.5, obBottom - 6);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   private drawParallaxSkyline(
     ctx: CanvasRenderingContext2D,
     w: number,
@@ -665,6 +849,9 @@ export class GameRenderer {
     } else if (worldTheme === 'cryo-spire') {
       floorGrad.addColorStop(0, '#0a1f3a');
       floorGrad.addColorStop(1, '#030914');
+    } else if (worldTheme === 'void-prism') {
+      floorGrad.addColorStop(0, '#1c0c38');
+      floorGrad.addColorStop(1, '#060211');
     } else {
       floorGrad.addColorStop(0, '#0c1228');
       floorGrad.addColorStop(1, '#04060f');
@@ -700,9 +887,12 @@ export class GameRenderer {
     }
 
     // Crisp glowing neon ground horizon line (serrated hazard teeth when floor is lethal)
-    const hazardStroke = worldTheme === 'cryo-spire' ? '#ff3888' : '#ff3b1f';
-    const hazardFill = worldTheme === 'cryo-spire' ? '#240928' : '#2d0905';
-    const hazardGlow = worldTheme === 'cryo-spire' ? '#ff4da6' : '#ff4d2e';
+    const hazardStroke =
+      worldTheme === 'void-prism' ? '#ff2d9b' : worldTheme === 'cryo-spire' ? '#ff3888' : '#ff3b1f';
+    const hazardFill =
+      worldTheme === 'void-prism' ? '#2c0732' : worldTheme === 'cryo-spire' ? '#240928' : '#2d0905';
+    const hazardGlow =
+      worldTheme === 'void-prism' ? '#ff4fd8' : worldTheme === 'cryo-spire' ? '#ff4da6' : '#ff4d2e';
     if (lethalBounds) {
       const toothW = 22;
       const toothH = 8;
@@ -754,14 +944,18 @@ export class GameRenderer {
     const ceilScreenY = groundY - (ceilingHeightPx - cameraYOffset);
     const beamH = 26;
     const isCryo = worldTheme === 'cryo-spire';
-    const hazardStroke = isCryo ? '#ff3888' : '#ff3b1f';
-    const hazardFill = isCryo ? '#240928' : '#2d0905';
-    const hazardGlow = isCryo ? '#ff4da6' : '#ff4d2e';
+    const isVoid = worldTheme === 'void-prism';
+    const hazardStroke = isVoid ? '#ff2d9b' : isCryo ? '#ff3888' : '#ff3b1f';
+    const hazardFill = isVoid ? '#2c0732' : isCryo ? '#240928' : '#2d0905';
+    const hazardGlow = isVoid ? '#ff4fd8' : isCryo ? '#ff4da6' : '#ff4d2e';
     ctx.save();
 
     // Heavy overhead girder above the flight corridor
     const girderGrad = ctx.createLinearGradient(0, ceilScreenY - beamH, 0, ceilScreenY);
-    if (isCryo) {
+    if (isVoid) {
+      girderGrad.addColorStop(0, 'rgba(12, 4, 28, 0.96)');
+      girderGrad.addColorStop(1, '#240d46');
+    } else if (isCryo) {
       girderGrad.addColorStop(0, 'rgba(6, 15, 34, 0.94)');
       girderGrad.addColorStop(1, '#10284a');
     } else {
@@ -774,11 +968,13 @@ export class GameRenderer {
     // Repeating riveted industrial support ribs scrolling with cameraX
     const ribSpan = 88;
     const offset = -((cameraX % ribSpan) + ribSpan) % ribSpan;
-    ctx.fillStyle = isCryo
-      ? 'rgba(56, 232, 255, 0.24)'
-      : lethalBounds
-        ? 'rgba(255, 77, 46, 0.28)'
-        : 'rgba(255, 159, 28, 0.2)';
+    ctx.fillStyle = isVoid
+      ? 'rgba(192, 132, 252, 0.28)'
+      : isCryo
+        ? 'rgba(56, 232, 255, 0.24)'
+        : lethalBounds
+          ? 'rgba(255, 77, 46, 0.28)'
+          : 'rgba(255, 159, 28, 0.2)';
     for (let x = offset - ribSpan; x <= w + ribSpan; x += ribSpan) {
       ctx.fillRect(x, ceilScreenY - beamH + 4, 14, beamH - 8);
     }
@@ -1058,41 +1254,84 @@ export class GameRenderer {
     cameraYOffset: number,
     time: number,
     ceilingHeightPx?: number,
+    finishProgress = 0,
+    zone?: ZoneTheme,
   ): void {
     const sx = finishX - cameraX;
-    if (sx < -180 || sx > this.width + 180) return;
+    if (sx < -260 || sx > this.width + 260) return;
     const baseY = groundY + cameraYOffset;
     const portalH = ceilingHeightPx ? ceilingHeightPx - 8 : 280;
+    const cy = baseY - portalH * 0.48;
+    const boost = finishProgress > 0 ? 1 + Math.sin(Math.min(1, finishProgress * 1.4) * Math.PI) * 0.85 : 1;
 
     ctx.save();
-    // Swirling portal aura
-    const grad = ctx.createRadialGradient(sx, baseY - portalH * 0.5, 10, sx, baseY - portalH * 0.5, 110);
-    grad.addColorStop(0, 'rgba(0, 245, 160, 0.55)');
-    grad.addColorStop(0.5, 'rgba(0, 240, 255, 0.22)');
+
+    // Vertical plasma gateway beacon column spanning sky & corridor
+    const beamW = 54 * boost;
+    const beamGrad = ctx.createLinearGradient(sx - beamW, cy, sx + beamW, cy);
+    beamGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    beamGrad.addColorStop(0.5, finishProgress > 0 ? 'rgba(0, 245, 160, 0.42)' : 'rgba(0, 245, 160, 0.16)');
+    beamGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = beamGrad;
+    ctx.fillRect(sx - beamW, 0, beamW * 2, this.height);
+
+    // Wide swirling radial portal aura
+    const auraR = 135 * boost;
+    const grad = ctx.createRadialGradient(sx, cy, 10, sx, cy, auraR);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+    grad.addColorStop(0.28, 'rgba(0, 245, 160, 0.58)');
+    grad.addColorStop(0.6, zone ? `${zone.accent}33` : 'rgba(0, 240, 255, 0.24)');
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(sx - 120, baseY - portalH - 30, 240, portalH + 40);
+    ctx.beginPath();
+    ctx.arc(sx, cy, auraR, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Tall neon portal ellipse
+    // Counter-rotating segmented cyber stargate frame arcs flanking the portal
+    ctx.save();
+    ctx.translate(sx, cy);
+    for (let ring = 0; ring < 2; ring++) {
+      ctx.save();
+      const rx = (38 + ring * 14) * (finishProgress > 0 ? 1 + finishProgress * 0.45 : 1);
+      const ry = portalH * (0.5 + ring * 0.04);
+      ctx.strokeStyle = ring === 0 ? '#00f5a0' : (zone?.accent ?? '#00f0ff');
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = ring === 0 ? 2.6 : 1.8;
+      ctx.globalAlpha = 0.65;
+      ctx.setLineDash(ring === 0 ? [24, 16] : [12, 22]);
+      ctx.lineDashOffset = (ring === 0 ? -1 : 1) * time * (finishProgress > 0 ? 180 : 48);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Tall neon stargate outer ellipse
+    const outerRx = (28 + Math.sin(time * 6) * 3.5) * (finishProgress > 0 ? 1 + Math.sin(finishProgress * Math.PI) * 0.55 : 1);
     ctx.strokeStyle = '#00f5a0';
     ctx.lineWidth = 5;
     ctx.shadowColor = '#00f5a0';
-    ctx.shadowBlur = 20;
+    ctx.shadowBlur = 24 * boost;
     ctx.beginPath();
-    ctx.ellipse(sx, baseY - portalH * 0.48, 28 + Math.sin(time * 6) * 3, portalH * 0.48, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, cy, outerRx, portalH * 0.48, 0, 0, Math.PI * 2);
     ctx.stroke();
 
+    // Luminous inner white-cyan vortex core
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.ellipse(sx, baseY - portalH * 0.48, 16, portalH * 0.4, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, cy, outerRx * 0.55, portalH * 0.4, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Finish badge
-    ctx.font = '800 13px "Cabinet Grotesk", Satoshi, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#00f5a0';
-    ctx.fillText('FINISH PORTAL', sx, baseY - portalH - 12);
+    // Finish badge (hidden once the WARP COMPLETE banner appears in Act 3)
+    if (finishProgress < 0.66) {
+      ctx.font = '800 13px "Cabinet Grotesk", Satoshi, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#00f5a0';
+      ctx.fillText('FINISH PORTAL', sx, baseY - portalH - 12);
+    }
     ctx.restore();
   }
 
@@ -1111,69 +1350,188 @@ export class GameRenderer {
     const portalH = ceilingHeightPx ? ceilingHeightPx - 8 : 280;
     const cy = groundY + cameraYOffset - portalH * 0.48;
     const t = Math.max(0, Math.min(1, progress));
+    const maxDiag = Math.hypot(this.width, this.height);
 
     ctx.save();
+
+    // 1. Full-viewport Hyperspace Warp Star-Streaks converging/exploding around the portal!
+    ctx.save();
+    ctx.translate(sx, cy);
+    const streakCount = 44;
+    const warpPhase = t < 0.66 ? t / 0.66 : (t - 0.66) / 0.34;
+    for (let i = 0; i < streakCount; i++) {
+      const seed = (i * 1.6180339) % 1;
+      const angle = (Math.PI * 2 * i) / streakCount + Math.sin(i * 4.3) * 0.08;
+      // Act 1-2: warp streaks accelerate INWARD into portal; Act 3: blast OUTWARD!
+      const speed = 1.4 + seed * 1.3;
+      const p =
+        t < 0.66
+          ? 1 - ((warpPhase * speed + seed) % 1)
+          : (warpPhase * speed * 1.3 + seed * 0.4) % 1;
+      const rInner = 34 + p * (maxDiag * 0.56);
+      const streakLen = (28 + p * 115) * (t < 0.66 ? 0.55 + warpPhase * 0.9 : 1.15 - warpPhase * 0.65);
+      const alpha = Math.sin(p * Math.PI) * (t < 0.66 ? 0.65 : 0.72 * (1 - warpPhase * 0.6));
+      if (alpha <= 0.02) continue;
+
+      ctx.strokeStyle =
+        i % 4 === 0 ? '#ffffff' : i % 4 === 1 ? '#00f5a0' : i % 4 === 2 ? zone.accent : '#ffbe0b';
+      ctx.lineWidth = i % 3 === 0 ? 2.4 : 1.4;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(angle) * rInner, Math.sin(angle) * rInner);
+      ctx.lineTo(Math.cos(angle) * (rInner + streakLen), Math.sin(angle) * (rInner + streakLen));
+      ctx.stroke();
+    }
+    ctx.restore();
+
     ctx.translate(sx, cy);
 
-    // 1. Rotating neon starburst light rays accelerating as the cube warps in
-    const rayCount = 12;
-    const spin = time * (2.5 + t * 5.5);
-    const rayLen = (110 + t * 190) * (t > 0.78 ? 1 - (t - 0.78) * 1.8 : 1);
-    if (rayLen > 12) {
+    // 2. 24 Volumetric Rotating Prism Light-Beams (alternating sharp lasers & broad aurora shafts)
+    const rayCount = 24;
+    const spin = time * (2.6 + t * 7.2);
+    const rayEnvelope = t < 0.66 ? 0.55 + (t / 0.66) * 0.75 : Math.max(0.25, 1.3 - ((t - 0.66) / 0.34) * 0.85);
+    const baseRayLen = Math.min(maxDiag * 0.55, 420) * rayEnvelope;
+
+    ctx.save();
+    ctx.rotate(spin);
+    for (let i = 0; i < rayCount; i++) {
+      const angle = (Math.PI * 2 * i) / rayCount;
+      const isNeedle = i % 2 === 1;
+      const len = baseRayLen * (isNeedle ? 1.15 : 0.88);
+      const halfW = isNeedle ? 4.5 : 18;
       ctx.save();
-      ctx.rotate(spin);
-      for (let i = 0; i < rayCount; i++) {
-        const angle = (Math.PI * 2 * i) / rayCount;
-        ctx.save();
-        ctx.rotate(angle);
-        const rayGrad = ctx.createLinearGradient(0, 0, rayLen, 0);
-        rayGrad.addColorStop(0, i % 2 === 0 ? 'rgba(0, 245, 160, 0.55)' : 'rgba(255, 255, 255, 0.45)');
-        rayGrad.addColorStop(0.55, i % 3 === 0 ? zone.accent : zone.accentSecondary);
-        rayGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.globalAlpha = 0.42 * (1 - t * 0.35);
-        ctx.fillStyle = rayGrad;
-        ctx.beginPath();
-        ctx.moveTo(0, -3);
-        ctx.lineTo(rayLen, -14);
-        ctx.lineTo(rayLen, 14);
-        ctx.lineTo(0, 3);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
+      ctx.rotate(angle);
+      const rayGrad = ctx.createLinearGradient(0, 0, len, 0);
+      rayGrad.addColorStop(0, isNeedle ? 'rgba(255, 255, 255, 0.78)' : 'rgba(0, 245, 160, 0.58)');
+      rayGrad.addColorStop(0.45, i % 3 === 0 ? zone.accent : i % 3 === 1 ? zone.accentSecondary : '#ffbe0b');
+      rayGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.globalAlpha = (isNeedle ? 0.56 : 0.38) * Math.min(1, t * 5);
+      ctx.fillStyle = rayGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, isNeedle ? -1.5 : -4);
+      ctx.lineTo(len, -halfW);
+      ctx.lineTo(len, halfW);
+      ctx.lineTo(0, isNeedle ? 1.5 : 4);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
+    ctx.restore();
 
-    // 2. Swirling concentric portal energy rings
-    for (let rIdx = 0; rIdx < 3; rIdx++) {
-      const phase = (t * 2.4 + rIdx * 0.33) % 1;
-      const radius = 26 + phase * 155;
+    // 3. 5 Counter-Rotating Runic/Dashed Concentric Portal Vortex Rings + Diamond Lattice
+    for (let rIdx = 0; rIdx < 5; rIdx++) {
+      const phase = (t * 2.3 + rIdx * 0.2) % 1;
+      const radius = 30 + phase * 265;
+      const col =
+        rIdx === 0
+          ? '#00f5a0'
+          : rIdx === 1
+            ? zone.accent
+            : rIdx === 2
+              ? '#ffbe0b'
+              : rIdx === 3
+                ? zone.accentSecondary
+                : '#ffffff';
       ctx.save();
-      ctx.rotate(-spin * (1.2 + rIdx * 0.4));
-      ctx.strokeStyle = rIdx === 0 ? '#00f5a0' : rIdx === 1 ? zone.accent : '#ffbe0b';
-      ctx.shadowColor = ctx.strokeStyle;
-      ctx.shadowBlur = 14;
-      ctx.lineWidth = Math.max(1.5, 4 * (1 - phase));
-      ctx.globalAlpha = (1 - phase) * 0.8;
-      ctx.setLineDash([18, 12]);
+      ctx.rotate((rIdx % 2 === 0 ? -1 : 1) * spin * (0.9 + rIdx * 0.25));
+      ctx.strokeStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = Math.max(1.5, 4.8 * (1 - phase));
+      ctx.globalAlpha = (1 - phase) * 0.85;
+      ctx.setLineDash(rIdx % 2 === 0 ? [22, 12] : [8, 14]);
       ctx.beginPath();
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // 3. Bright supernova warp bloom right as the cube disappears into the core (~t=0.68..0.95)
-    if (t > 0.62) {
-      const flashPhase = Math.sin(Math.min(1, (t - 0.62) / 0.38) * Math.PI);
-      const flashR = 60 + flashPhase * 210;
-      const flashGrad = ctx.createRadialGradient(0, 0, 6, 0, 0, flashR);
-      flashGrad.addColorStop(0, `rgba(255, 255, 255, ${(flashPhase * 0.85).toFixed(3)})`);
-      flashGrad.addColorStop(0.4, `rgba(0, 245, 160, ${(flashPhase * 0.48).toFixed(3)})`);
+    // 4. Full-Screen Expanding Shockwave Rings on Impact (t=0) and Supernova Detonation (t=0.66)!
+    const shockwaves: Array<{ start: number; dur: number; color: string; width: number }> = [
+      { start: 0.0, dur: 0.34, color: '#00f5a0', width: 6 },
+      { start: 0.65, dur: 0.34, color: '#ffffff', width: 10 },
+      { start: 0.67, dur: 0.33, color: '#00f5a0', width: 8 },
+      { start: 0.70, dur: 0.30, color: '#ffbe0b', width: 6 },
+    ];
+    for (const sw of shockwaves) {
+      if (t >= sw.start && t <= sw.start + sw.dur) {
+        const p = (t - sw.start) / sw.dur;
+        const eased = 1 - Math.pow(1 - p, 3);
+        const rad = 24 + eased * (maxDiag * 0.62);
+        ctx.save();
+        ctx.strokeStyle = sw.color;
+        ctx.shadowColor = sw.color;
+        ctx.shadowBlur = 20;
+        ctx.lineWidth = Math.max(1.5, sw.width * (1 - p));
+        ctx.globalAlpha = (1 - p) * 0.92;
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 5. Rotating Neon Diamond Prism Crest expanding around the portal after supernova
+    if (t > 0.64) {
+      const p = Math.min(1, (t - 0.64) / 0.36);
+      const crestR = 45 + (1 - Math.pow(1 - p, 3)) * 165;
+      ctx.save();
+      ctx.rotate(p * Math.PI * 0.65);
+      ctx.strokeStyle = '#00f5a0';
+      ctx.shadowColor = '#00f5a0';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 2.6;
+      ctx.globalAlpha = Math.sin(p * Math.PI) * 0.85;
+      ctx.beginPath();
+      for (let k = 0; k < 4; k++) {
+        const a = (Math.PI * 2 * k) / 4;
+        const px = Math.cos(a) * crestR;
+        const py = Math.sin(a) * crestR;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 6. Radiant Supernova Warp Bloom peaking right at cube implosion (t = 0.66)
+    if (t > 0.56) {
+      const localT = Math.min(1, (t - 0.56) / 0.36);
+      const flashPhase = Math.sin(localT * Math.PI);
+      const flashR = 80 + flashPhase * (maxDiag * 0.44);
+      const flashGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, flashR);
+      flashGrad.addColorStop(0, `rgba(255, 255, 255, ${(flashPhase * 0.94).toFixed(3)})`);
+      flashGrad.addColorStop(0.28, `rgba(0, 245, 160, ${(flashPhase * 0.58).toFixed(3)})`);
+      flashGrad.addColorStop(0.62, `rgba(255, 190, 11, ${(flashPhase * 0.24).toFixed(3)})`);
       flashGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = flashGrad;
       ctx.beginPath();
       ctx.arc(0, 0, flashR, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // 7. Act 3 Holographic "WARP COMPLETE" Emblem blooming cleanly over the radiant aftermath
+    if (t > 0.70) {
+      const bT = Math.min(1, (t - 0.70) / 0.22);
+      const scale = 0.72 + (1 - Math.pow(1 - bT, 3)) * 0.32;
+      const alpha = Math.min(1, bT * 2.2) * (t > 0.92 ? Math.max(0, 1 - (t - 0.92) / 0.08) : 1);
+      ctx.save();
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = '#00f5a0';
+      ctx.shadowBlur = 24;
+      ctx.font = '900 34px "Cabinet Grotesk", Satoshi, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('WARP COMPLETE', 0, -6);
+
+      ctx.shadowBlur = 12;
+      ctx.font = '700 13px Satoshi, sans-serif';
+      ctx.fillStyle = '#00f5a0';
+      ctx.fillText('SECTOR CLEARED', 0, 22);
+      ctx.restore();
     }
 
     ctx.restore();
@@ -1194,6 +1552,7 @@ export class GameRenderer {
     const viewRight = cameraX + this.width + 100;
     const isSolarForge = worldTheme === 'solar-forge';
     const isCryoSpire = worldTheme === 'cryo-spire';
+    const isVoidPrism = worldTheme === 'void-prism';
 
     for (const obs of obstacles) {
       if (obs.x + obs.w < viewLeft) continue;
@@ -1211,16 +1570,18 @@ export class GameRenderer {
           this.drawSpike(ctx, sx, topY, obs.w, obs.h, true, beatPulse, isSolarForge);
           break;
         case 'stalagmite':
-          this.drawIceSpire(ctx, sx, topY, obs.w, obs.h, false, zone, beatPulse);
+          this.drawIceSpire(ctx, sx, topY, obs.w, obs.h, false, zone, beatPulse, isVoidPrism);
           break;
         case 'stalactite':
-          this.drawIceSpire(ctx, sx, topY, obs.w, obs.h, true, zone, beatPulse);
+          this.drawIceSpire(ctx, sx, topY, obs.w, obs.h, true, zone, beatPulse, isVoidPrism);
           break;
         case 'block':
           if (isSolarForge) {
             this.drawSolarForgePillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
           } else if (isCryoSpire) {
             this.drawCryoSpirePillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
+          } else if (isVoidPrism) {
+            this.drawVoidPrismPillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
           } else {
             this.drawBlock(ctx, sx, topY, obs.w, obs.h, zone);
           }
@@ -1298,6 +1659,7 @@ export class GameRenderer {
     hanging: boolean,
     zone: ZoneTheme,
     beatPulse: number,
+    isVoidPrism = false,
   ): void {
     const cx = x + w * 0.5;
     const baseY = hanging ? topY : topY + h;
@@ -1305,7 +1667,7 @@ export class GameRenderer {
     const dir = hanging ? 1 : -1;
 
     ctx.save();
-    // Main faceted glacial spire silhouette (broad crystalline base tapering sharply to a point)
+    // Main faceted crystal spire silhouette (broad base tapering sharply to a point)
     ctx.beginPath();
     ctx.moveTo(x + 2, baseY);
     ctx.lineTo(x + w * 0.16, baseY + dir * h * 0.36);
@@ -1317,16 +1679,23 @@ export class GameRenderer {
     ctx.closePath();
 
     const bodyGrad = ctx.createLinearGradient(x, baseY, x, tipY);
-    bodyGrad.addColorStop(0, '#0a1c3b');
-    bodyGrad.addColorStop(0.55, '#123764');
-    bodyGrad.addColorStop(1, '#1e5388');
+    if (isVoidPrism) {
+      bodyGrad.addColorStop(0, '#1e093b');
+      bodyGrad.addColorStop(0.55, '#3b1068');
+      bodyGrad.addColorStop(1, '#6b1d9e');
+    } else {
+      bodyGrad.addColorStop(0, '#0a1c3b');
+      bodyGrad.addColorStop(0.55, '#123764');
+      bodyGrad.addColorStop(1, '#1e5388');
+    }
     ctx.fillStyle = bodyGrad;
     ctx.fill();
 
-    // Glowing ice-cyan & violet crystal perimeter
-    ctx.shadowColor = zone.accent;
+    // Glowing crystal perimeter
+    const edgeCol = isVoidPrism ? '#ff4fd8' : zone.accent;
+    ctx.shadowColor = edgeCol;
     ctx.shadowBlur = 10 + beatPulse * 6;
-    ctx.strokeStyle = zone.accent;
+    ctx.strokeStyle = edgeCol;
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
@@ -1337,10 +1706,10 @@ export class GameRenderer {
     ctx.lineTo(cx - w * 0.12, baseY + dir * h * 0.42);
     ctx.lineTo(cx, baseY);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(165, 243, 252, 0.22)';
+    ctx.fillStyle = isVoidPrism ? 'rgba(255, 190, 11, 0.22)' : 'rgba(165, 243, 252, 0.22)';
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(224, 242, 254, 0.45)';
+    ctx.strokeStyle = isVoidPrism ? 'rgba(255, 224, 130, 0.5)' : 'rgba(224, 242, 254, 0.45)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(cx, tipY + dir * 6);
@@ -1448,6 +1817,61 @@ export class GameRenderer {
     ctx.shadowColor = zone.accent;
     ctx.shadowBlur = 8;
     ctx.fillStyle = zone.accent;
+    ctx.fillRect(x, topY, w, 3.5);
+    ctx.fillRect(x, topY + h - 3.5, w, 3.5);
+    ctx.restore();
+  }
+
+  private drawVoidPrismPillar(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    topY: number,
+    w: number,
+    h: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+  ): void {
+    ctx.save();
+    // Deep ultraviolet obsidian prism monolith
+    const bodyGrad = ctx.createLinearGradient(x, topY, x + w, topY + h);
+    bodyGrad.addColorStop(0, '#2a0f4d');
+    bodyGrad.addColorStop(0.5, '#130728');
+    bodyGrad.addColorStop(1, '#260b44');
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(x, topY, w, h);
+
+    // Clipped golden-violet chevron phase lattice inside the monolith
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x + 3, topY + 3, Math.max(0, w - 6), Math.max(0, h - 6));
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(255, 190, 11, 0.16)';
+    ctx.lineWidth = 2;
+    for (let d = -h; d < w + h; d += 28) {
+      ctx.beginPath();
+      ctx.moveTo(x + d, topY);
+      ctx.lineTo(x + d - 20, topY + h);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Central luminous violet phase core seam on wider pillars
+    if (w >= 40 && h >= 44) {
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.28)';
+      ctx.fillRect(x + w * 0.5 - 2.5, topY + 10, 5, h - 20);
+    }
+
+    // Crisp violet-magenta outline
+    ctx.shadowColor = zone.accent;
+    ctx.shadowBlur = 8 + beatPulse * 6;
+    ctx.strokeStyle = zone.accent;
+    ctx.lineWidth = 2.1;
+    ctx.strokeRect(x + 1, topY + 1, w - 2, h - 2);
+
+    // High-contrast mint/gold end caps for instant split-route & gate readability
+    ctx.shadowColor = zone.accentSecondary;
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = zone.accentSecondary;
     ctx.fillRect(x, topY, w, 3.5);
     ctx.fillRect(x, topY + h - 3.5, w, 3.5);
     ctx.restore();
@@ -1617,6 +2041,7 @@ export class GameRenderer {
     rewindMode: 'none' | 'rewinding' | 'hold',
     holdRemaining: number,
     isFlight = false,
+    isFlipMode = false,
     worldTheme: WorldTheme = 'neon-circuit',
     gravityDirection: 1 | -1 = 1,
     time = 0,
@@ -1624,18 +2049,22 @@ export class GameRenderer {
   ): void {
     const isSolarForge = worldTheme === 'solar-forge';
     const isCryoSpire = worldTheme === 'cryo-spire';
+    const isVoidPrism = worldTheme === 'void-prism';
     const half = player.size * 0.5;
     const isRewinding = rewindMode === 'rewinding';
     const isFinishing = finishProgress > 0;
-    // Shrink smoothly into the portal core in the final 35% of the finish warp
+    // Grow energetically while orbiting in Act 1, then implode smoothly into the singularity at t=0.66!
     const finishScale = isFinishing
-      ? finishProgress < 0.65
-        ? 1 + Math.sin(finishProgress * Math.PI * 1.5) * 0.14
-        : Math.max(0.02, 1 - (finishProgress - 0.65) / 0.35)
+      ? finishProgress < 0.52
+        ? 1 + Math.sin(finishProgress * Math.PI * 1.9) * 0.18
+        : Math.max(0.02, 1 - (finishProgress - 0.52) / 0.16)
       : 1;
     if (isFinishing && finishScale <= 0.04) return;
 
-    // 1. Smooth glowing motion trail (or fast rewind streaks)
+    const flipPrimary = gravityDirection === 1 ? '#ff4fd8' : '#00f5d4';
+    const flipSecondary = gravityDirection === 1 ? '#ffbe0b' : '#a855f7';
+
+    // 1. Smooth glowing motion trail (chromatic spiral ghosts during finish warp, rewind streaks, or polarity trail)
     if (isRewinding) {
       const cx = player.x - cameraX + half;
       const cy = groundY - (player.y - cameraYOffset) - half;
@@ -1649,20 +2078,33 @@ export class GameRenderer {
       ctx.restore();
     } else if (player.trail.length > 1) {
       ctx.save();
+      const finishPalette = ['#00f5a0', '#00f0ff', '#ffbe0b', '#ff4fd8'];
       for (let i = 0; i < player.trail.length; i++) {
         const pt = player.trail[i];
         const ratio = i / player.trail.length;
         const tx = pt.x - cameraX + half;
         const ty = groundY - (pt.y - cameraYOffset) - half;
-        const sz = player.size * (0.3 + ratio * (isFlight ? 0.38 : 0.5));
-        ctx.globalAlpha = ratio * 0.24;
-        ctx.fillStyle = zone.accent;
-        ctx.fillRect(tx - sz * 0.5, ty - sz * 0.5, sz, sz);
+        const sz = player.size * (isFinishing ? (0.34 + ratio * 0.58) * finishScale : 0.3 + ratio * (isFlight ? 0.38 : 0.5));
+        ctx.globalAlpha = isFinishing ? ratio * 0.45 : ratio * 0.24;
+        ctx.fillStyle = isFinishing
+          ? finishPalette[i % finishPalette.length]
+          : isFlipMode
+            ? flipPrimary
+            : zone.accent;
+        if (isFinishing) {
+          ctx.save();
+          ctx.translate(tx, ty);
+          ctx.rotate(player.rotation - (player.trail.length - i) * 0.28);
+          ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        } else {
+          ctx.fillRect(tx - sz * 0.5, ty - sz * 0.5, sz, sz);
+        }
       }
       ctx.restore();
     }
 
-    // 2. Main Cyber Cube (+ under-mounted thruster & booster flame in flight mode)
+    // 2. Main Cyber Cube (+ thruster pod or gravity-flip polarity emitters)
     const cx = player.x - cameraX + half;
     const cy = groundY - (player.y - cameraYOffset) - half;
 
@@ -1694,94 +2136,138 @@ export class GameRenderer {
     ctx.rotate(player.rotation);
     ctx.scale(sx, sy);
 
-    // 2a. Flight-mode booster flame & thruster bell (underside normally; flips to TOP when inverted!)
+    // 2a. Flight-mode attachments: hold-thrust booster flame OR gravity-flip polarity emitters!
     if (isFlight && !isRewinding) {
-      const power = Math.max(0, Math.min(1, player.thrusterPower));
-      if (power > 0.03) {
-        const flicker = 0.82 + 0.32 * Math.sin(time * 58) + 0.16 * Math.cos(time * 93);
-        const flameLen = (16 + power * 24) * flicker;
-        const flameW = 9 + power * 5;
-        const nozzleY = half + 4;
-
+      if (isFlipMode) {
+        // Magnetic polarity emitter arcs & glowing directional pull chevron on the gravity-pull face
         ctx.save();
-        // Outer plasma flame cone (icy cyan-violet in Cryo Spire, molten amber in Solar Forge)
-        ctx.shadowColor = isCryoSpire ? '#38e8ff' : '#ff9f1c';
-        ctx.shadowBlur = 18 * power;
-        ctx.fillStyle = isCryoSpire ? '#7c5cff' : '#ff5722';
-        ctx.globalAlpha = 0.9 * power;
+        ctx.strokeStyle = flipPrimary;
+        ctx.shadowColor = flipPrimary;
+        ctx.shadowBlur = 12 + player.flipFlash * 16;
+        ctx.lineWidth = 2.2;
+        // Bottom-face emitter bar (flips automatically to top face when gravityDirection === -1!)
         ctx.beginPath();
-        ctx.moveTo(-flameW, nozzleY);
-        ctx.lineTo(0, nozzleY + flameLen);
-        ctx.lineTo(flameW, nozzleY);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(-12, half + 4);
+        ctx.lineTo(12, half + 4);
+        ctx.stroke();
 
-        // Mid plasma jet
-        ctx.fillStyle = isCryoSpire ? '#38e8ff' : '#ffd166';
+        // Animated directional gravity-pull chevron pointing in the active fall direction
+        const pulseBob = Math.sin(time * 10) * 2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(-flameW * 0.65, nozzleY);
-        ctx.lineTo(0, nozzleY + flameLen * 0.74);
-        ctx.lineTo(flameW * 0.65, nozzleY);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(-7, half + 7 + pulseBob);
+        ctx.lineTo(0, half + 13 + pulseBob);
+        ctx.lineTo(7, half + 7 + pulseBob);
+        ctx.stroke();
 
-        // White-hot inner core
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = isCryoSpire ? '#f0fdff' : '#fff9db';
+        // Crisp expanding polarity flip-flash halo around the cube when Space is tapped
+        if (player.flipFlash > 0.02) {
+          ctx.strokeStyle = flipPrimary;
+          ctx.globalAlpha = player.flipFlash * 0.85;
+          ctx.lineWidth = 2.5;
+          const haloR = half + 6 + (1 - player.flipFlash) * 22;
+          ctx.beginPath();
+          ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else {
+        const power = Math.max(0, Math.min(1, player.thrusterPower));
+        if (power > 0.03) {
+          const flicker = 0.82 + 0.32 * Math.sin(time * 58) + 0.16 * Math.cos(time * 93);
+          const flameLen = (16 + power * 24) * flicker;
+          const flameW = 9 + power * 5;
+          const nozzleY = half + 4;
+
+          ctx.save();
+          // Outer plasma flame cone (icy cyan-violet in Cryo Spire, molten amber in Solar Forge)
+          ctx.shadowColor = isCryoSpire ? '#38e8ff' : '#ff9f1c';
+          ctx.shadowBlur = 18 * power;
+          ctx.fillStyle = isCryoSpire ? '#7c5cff' : '#ff5722';
+          ctx.globalAlpha = 0.9 * power;
+          ctx.beginPath();
+          ctx.moveTo(-flameW, nozzleY);
+          ctx.lineTo(0, nozzleY + flameLen);
+          ctx.lineTo(flameW, nozzleY);
+          ctx.closePath();
+          ctx.fill();
+
+          // Mid plasma jet
+          ctx.fillStyle = isCryoSpire ? '#38e8ff' : '#ffd166';
+          ctx.beginPath();
+          ctx.moveTo(-flameW * 0.65, nozzleY);
+          ctx.lineTo(0, nozzleY + flameLen * 0.74);
+          ctx.lineTo(flameW * 0.65, nozzleY);
+          ctx.closePath();
+          ctx.fill();
+
+          // White-hot inner core
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = isCryoSpire ? '#f0fdff' : '#fff9db';
+          ctx.beginPath();
+          ctx.moveTo(-flameW * 0.32, nozzleY);
+          ctx.lineTo(0, nozzleY + flameLen * 0.44);
+          ctx.lineTo(flameW * 0.32, nozzleY);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Sleek booster nozzle + rear aero fin mounted to the cyber cube
+        ctx.save();
+        ctx.fillStyle = isCryoSpire ? '#112545' : '#3b1c12';
+        ctx.strokeStyle = isSolarForge ? '#ff9f1c' : '#38e8ff';
+        ctx.lineWidth = 1.6;
+
+        // Thruster bell
         ctx.beginPath();
-        ctx.moveTo(-flameW * 0.32, nozzleY);
-        ctx.lineTo(0, nozzleY + flameLen * 0.44);
-        ctx.lineTo(flameW * 0.32, nozzleY);
+        ctx.moveTo(-8, half - 1);
+        ctx.lineTo(-11, half + 5);
+        ctx.lineTo(11, half + 5);
+        ctx.lineTo(8, half - 1);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
+
+        // Compact rear aero stabiliser fin
+        ctx.beginPath();
+        ctx.moveTo(-half + 1, -7);
+        ctx.lineTo(-half - 9, -2);
+        ctx.lineTo(-half - 6, 8);
+        ctx.lineTo(-half + 1, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
         ctx.restore();
       }
-
-      // Sleek booster nozzle + rear aero fin mounted to the cyber cube
-      ctx.save();
-      ctx.fillStyle = isCryoSpire ? '#112545' : '#3b1c12';
-      ctx.strokeStyle = isSolarForge ? '#ff9f1c' : '#38e8ff';
-      ctx.lineWidth = 1.6;
-
-      // Thruster bell
-      ctx.beginPath();
-      ctx.moveTo(-8, half - 1);
-      ctx.lineTo(-11, half + 5);
-      ctx.lineTo(11, half + 5);
-      ctx.lineTo(8, half - 1);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Compact rear aero stabiliser fin
-      ctx.beginPath();
-      ctx.moveTo(-half + 1, -7);
-      ctx.lineTo(-half - 9, -2);
-      ctx.lineTo(-half - 6, 8);
-      ctx.lineTo(-half + 1, 7);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
     }
 
-    // Outer neon cube frame (themed per world)
+    // Outer neon cube frame (themed per world & live polarity in gravity-flip mode!)
     const primaryCol = isRewinding
       ? '#ff2d78'
-      : isSolarForge
-        ? '#ffd166'
-        : isCryoSpire
-          ? '#a5f3fc'
-          : '#00f0ff';
+      : isFlipMode
+        ? flipPrimary
+        : isSolarForge
+          ? '#ffd166'
+          : isCryoSpire
+            ? '#a5f3fc'
+            : isVoidPrism
+              ? '#e879f9'
+              : '#00f0ff';
     const secondaryCol = isRewinding
       ? '#00f0ff'
-      : isSolarForge
-        ? '#ff6b1a'
-        : isCryoSpire
-          ? '#6366f1'
-          : '#2563eb';
+      : isFlipMode
+        ? flipSecondary
+        : isSolarForge
+          ? '#ff6b1a'
+          : isCryoSpire
+            ? '#6366f1'
+            : isVoidPrism
+              ? '#7c3aed'
+              : '#2563eb';
     ctx.shadowColor = primaryCol;
-    ctx.shadowBlur = isRewinding ? 20 : 16;
+    ctx.shadowBlur = isRewinding ? 20 : isFinishing ? 26 : 16;
     const cubeGrad = ctx.createLinearGradient(-half, -half, half, half);
     cubeGrad.addColorStop(0, primaryCol);
     cubeGrad.addColorStop(1, secondaryCol);
@@ -1792,7 +2278,13 @@ export class GameRenderer {
 
     // Inner dark cyber core
     ctx.shadowBlur = 0;
-    ctx.fillStyle = isSolarForge ? '#1c0c08' : isCryoSpire ? '#07142b' : '#071124';
+    ctx.fillStyle = isSolarForge
+      ? '#1c0c08'
+      : isCryoSpire
+        ? '#07142b'
+        : isVoidPrism
+          ? '#120624'
+          : '#071124';
     ctx.beginPath();
     ctx.roundRect(-half + 5, -half + 5, player.size - 10, player.size - 10, 3);
     ctx.fill();
@@ -1800,14 +2292,22 @@ export class GameRenderer {
     // Glowing geometric visor eyes + core emblem (gives the cube personality!)
     ctx.fillStyle = isRewinding
       ? '#ff2d78'
-      : isSolarForge
-        ? '#fff3b0'
-        : isCryoSpire
-          ? '#e0f2fe'
-          : '#00f5a0';
+      : isFlipMode
+        ? '#ffffff'
+        : isSolarForge
+          ? '#fff3b0'
+          : isCryoSpire
+            ? '#e0f2fe'
+            : '#00f5a0';
     ctx.fillRect(-half + 9, -half + 11, 8, 8);
     ctx.fillRect(half - 17, -half + 11, 8, 8);
-    ctx.fillStyle = isSolarForge ? '#ff9f1c' : isCryoSpire ? '#38e8ff' : '#00f0ff';
+    ctx.fillStyle = isFlipMode
+      ? flipPrimary
+      : isSolarForge
+        ? '#ff9f1c'
+        : isCryoSpire
+          ? '#38e8ff'
+          : '#00f0ff';
     ctx.fillRect(-half + 10, half - 14, player.size - 20, 4);
 
     // Respawn hologram flash outline

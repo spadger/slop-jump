@@ -103,6 +103,39 @@ const CRYO_LEAD_4: Array<number | null> = [
   93, null, 90, 93, 97, null, 93, 90, 88, null, 90, 93, 90, null, 85, null,
 ];
 
+// ---------- TRACK 4: PHASE RIFT (132 BPM, E Minor Cyber-Electro Gravity Groove) ----------
+// Progression A (Zones 1, 2 & 4): Em -> C -> D -> Bm
+const PHASE_PROG_A = [
+  { root: 40, chord: [52, 55, 59, 64] }, // Em
+  { root: 36, chord: [48, 52, 55, 60] }, // C
+  { root: 38, chord: [50, 54, 57, 62] }, // D
+  { root: 35, chord: [47, 50, 54, 59] }, // Bm
+];
+
+// Progression B (Zone 3 Prism Bifurcation lift): Am -> C -> G -> B
+const PHASE_PROG_B = [
+  { root: 45, chord: [57, 60, 64, 69] }, // Am
+  { root: 36, chord: [48, 52, 55, 60] }, // C
+  { root: 43, chord: [55, 59, 62, 67] }, // G
+  { root: 35, chord: [47, 51, 54, 59] }, // B
+];
+
+const PHASE_ARP_ORDER = [0, 3, 1, 2, 3, 0, 2, 1, 0, 2, 3, 2, 1, 0, 3, 2];
+const PHASE_BASS_STEPS = new Set([0, 2, 5, 6, 8, 10, 13, 14]); // funky electro syncopation!
+
+const PHASE_LEAD_1: Array<number | null> = [
+  76, null, 79, null, 83, null, 79, null, 78, null, 76, null, 74, null, null, null,
+];
+const PHASE_LEAD_2: Array<number | null> = [
+  83, null, 86, null, 88, null, 86, 83, 81, null, 83, null, 79, null, 76, null,
+];
+const PHASE_LEAD_3: Array<number | null> = [
+  88, null, 86, null, 83, null, 86, 88, 91, null, 88, null, 86, null, 83, null,
+];
+const PHASE_LEAD_4: Array<number | null> = [
+  91, null, 88, 91, 95, null, 91, 88, 86, null, 88, 91, 88, null, 83, null,
+];
+
 export class CyberAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -454,23 +487,39 @@ export class CyberAudioEngine {
 
     const isSolar = this.musicTrack === 'solar-forge';
     const isCryo = this.musicTrack === 'cryo-spire';
-    const prog = isCryo
+    const isPhase = this.musicTrack === 'phase-rift';
+    const prog = isPhase
       ? zoneIndex === 2
-        ? CRYO_PROG_B
-        : CRYO_PROG_A
-      : isSolar
-        ? zoneIndex === 1
-          ? SOLAR_PROG_B
-          : SOLAR_PROG_A
-        : zoneIndex === 3
-          ? PROG_B
-          : PROG_A;
+        ? PHASE_PROG_B
+        : PHASE_PROG_A
+      : isCryo
+        ? zoneIndex === 2
+          ? CRYO_PROG_B
+          : CRYO_PROG_A
+        : isSolar
+          ? zoneIndex === 1
+            ? SOLAR_PROG_B
+            : SOLAR_PROG_A
+          : zoneIndex === 3
+            ? PROG_B
+            : PROG_A;
     const chordObj = prog[bar % prog.length];
 
     // Pick actual song note (lead if present, otherwise arp) pitched slightly up for fast-rewind tape feel
-    const arpIdx = (isCryo ? CRYO_ARP_ORDER : isSolar ? SOLAR_ARP_ORDER : ARP_ORDER)[stepInBar];
+    const arpIdx = (
+      isPhase ? PHASE_ARP_ORDER : isCryo ? CRYO_ARP_ORDER : isSolar ? SOLAR_ARP_ORDER : ARP_ORDER
+    )[stepInBar];
     let leadPattern: Array<number | null> | null = null;
-    if (isCryo) {
+    if (isPhase) {
+      leadPattern =
+        zoneIndex === 0
+          ? PHASE_LEAD_1
+          : zoneIndex === 1
+            ? PHASE_LEAD_2
+            : zoneIndex === 2
+              ? PHASE_LEAD_3
+              : PHASE_LEAD_4;
+    } else if (isCryo) {
       leadPattern =
         zoneIndex === 0
           ? CRYO_LEAD_1
@@ -589,6 +638,10 @@ export class CyberAudioEngine {
     }
     if (this.musicTrack === 'cryo-spire') {
       this.scheduleCryoSpireStep(step, time, stepDur);
+      return;
+    }
+    if (this.musicTrack === 'phase-rift') {
+      this.schedulePhaseRiftStep(step, time, stepDur);
       return;
     }
 
@@ -804,6 +857,79 @@ export class CyberAudioEngine {
     // 7. Ethereal glassy ice pad chord every 2 bars
     if (stepInBar === 0 && bar % 2 === 0) {
       this.triggerPadChord(time, [chordObj.chord[0] + 12, chordObj.chord[2] + 12], stepDur * 16, 0.05);
+    }
+  }
+
+  /**
+   * Level 4 distinct cyber-synth track: 132 BPM E minor Phase Rift cyber-electro groove.
+   * Funky syncopated electro bass, jumping prism arpeggios, crisp offbeat snares, and futuristic leads.
+   */
+  private schedulePhaseRiftStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(3, zoneIndex);
+
+    const prog = zoneIndex === 2 ? PHASE_PROG_B : PHASE_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Punchy 4-on-the-floor electro kick + syncopated pickup on step 14 in Zones 2-4
+    if (stepInBar % 4 === 0 || (zoneIndex >= 1 && stepInBar === 14 && bar % 2 === 1)) {
+      this.triggerKick(time, zoneIndex >= 2 ? 0.56 : 0.5);
+    }
+
+    // 2. Crisp cyber electro snare on beats 2 & 4 (from Bar 2 onward)
+    if (bar >= 2 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 2 ? 0.3 : 0.23);
+    }
+
+    // 3. Driving 16th hats with sharp offbeat open accents
+    if (zoneIndex === 0) {
+      if (stepInBar % 2 === 0) {
+        this.triggerHat(time, stepInBar % 4 === 2 ? 0.12 : 0.045, stepInBar % 4 === 2 ? 0.07 : 0.025);
+      }
+    } else {
+      const openOffbeat = stepInBar % 4 === 2;
+      this.triggerHat(time, openOffbeat ? 0.135 : 0.048, openOffbeat ? 0.075 : 0.022);
+    }
+
+    // 4. Syncopated Electro Gravity Bassline
+    if (PHASE_BASS_STEPS.has(stepInBar)) {
+      const isJump = stepInBar === 5 || stepInBar === 13 || stepInBar === 14;
+      const bassMidi = chordObj.root + (isJump ? 12 : 0);
+      const cutoff = zoneIndex >= 2 ? 1950 : 1450;
+      this.triggerBass(time, midiToFreq(bassMidi), stepDur * 1.15, cutoff);
+    }
+
+    // 5. Jumping Prismatic 16th-note Arpeggio
+    const arpIdx = PHASE_ARP_ORDER[stepInBar];
+    const arpOct = zoneIndex === 3 && stepInBar % 4 === 1 ? 24 : 12;
+    this.triggerArp(time, midiToFreq(chordObj.chord[arpIdx] + arpOct), stepDur * 0.88, 0.125);
+
+    // 6. Futuristic Electro Lead Hook (starts Bar 4)
+    if (bar >= 4) {
+      const pattern =
+        zoneIndex === 0
+          ? PHASE_LEAD_1
+          : zoneIndex === 1
+            ? PHASE_LEAD_2
+            : zoneIndex === 2
+              ? PHASE_LEAD_3
+              : PHASE_LEAD_4;
+      const leadMidi = pattern[stepInBar];
+      if (leadMidi !== null) {
+        const lift = bar % 4 === 3 && stepInBar >= 8 ? 3 : 0;
+        this.triggerLead(time, midiToFreq(leadMidi + lift), stepDur * 1.85, zoneIndex === 3 ? 0.16 : 0.13);
+      }
+    }
+
+    // 7. Deep ultraviolet pad chord every 2 bars
+    if (stepInBar === 0 && bar % 2 === 0) {
+      this.triggerPadChord(time, [chordObj.chord[0], chordObj.chord[1], chordObj.chord[3]], stepDur * 15, 0.055);
     }
   }
 
@@ -1114,23 +1240,108 @@ export class CyberAudioEngine {
     up.stop(now + 0.76);
   }
 
+  playGravityFlip(newDirection: 1 | -1): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const now = ctx.currentTime;
+    // Flipping to upward gravity (-1): bright rising phase sweep; downward (+1): crisp descending lock
+    const startFreq = newDirection === -1 ? 320 : 780;
+    const endFreq = newDirection === -1 ? 860 : 280;
+
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc2.type = 'sine';
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.11);
+    osc2.frequency.setValueAtTime(startFreq * 1.5, now);
+    osc2.frequency.exponentialRampToValueAtTime(endFreq * 1.5, now + 0.11);
+
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+
+    osc.connect(gain);
+    osc2.connect(gain);
+    gain.connect(this.sfxBus);
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.14);
+    osc2.stop(now + 0.14);
+  }
+
   playVictory(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxBus) return;
     const now = ctx.currentTime;
-    const fanfare = [69, 73, 76, 81, 85, 88];
+
+    // 1. Swirling portal warp riser (0.0s -> 1.55s)
+    const riser = ctx.createOscillator();
+    const riserFilter = ctx.createBiquadFilter();
+    const riserGain = ctx.createGain();
+    riser.type = 'sawtooth';
+    riser.frequency.setValueAtTime(180, now);
+    riser.frequency.exponentialRampToValueAtTime(980, now + 1.52);
+    riserFilter.type = 'bandpass';
+    riserFilter.frequency.setValueAtTime(420, now);
+    riserFilter.frequency.exponentialRampToValueAtTime(3600, now + 1.52);
+    riserFilter.Q.value = 2.0;
+    riserGain.gain.setValueAtTime(0.01, now);
+    riserGain.gain.linearRampToValueAtTime(0.16, now + 1.35);
+    riserGain.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+    riser.connect(riserFilter);
+    riserFilter.connect(riserGain);
+    riserGain.connect(this.sfxBus);
+    riser.start(now);
+    riser.stop(now + 1.62);
+
+    // 2. Ascending laser-harp cyber fanfare notes
+    const fanfare = [69, 73, 76, 81, 85, 88, 93];
     fanfare.forEach((m, idx) => {
-      const t = now + idx * 0.08;
+      const t = now + idx * 0.085;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(midiToFreq(m), t);
-      gain.gain.setValueAtTime(0.22, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+      gain.gain.setValueAtTime(0.2, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.62);
       osc.connect(gain);
       gain.connect(this.sfxBus!);
       osc.start(t);
-      osc.stop(t + 0.58);
+      osc.stop(t + 0.65);
+    });
+
+    // 3. Supernova detonation sub-boom + radiant synth chord right at warp peak (~1.55s)
+    const boomTime = now + 1.55;
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, boomTime);
+    sub.frequency.exponentialRampToValueAtTime(34, boomTime + 0.55);
+    subGain.gain.setValueAtTime(0.38, boomTime);
+    subGain.gain.exponentialRampToValueAtTime(0.001, boomTime + 0.6);
+    sub.connect(subGain);
+    subGain.connect(this.sfxBus);
+    sub.start(boomTime);
+    sub.stop(boomTime + 0.62);
+
+    const climaxChord = [69, 73, 76, 81, 88];
+    climaxChord.forEach((m) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(midiToFreq(m), boomTime);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(3200, boomTime);
+      lp.frequency.exponentialRampToValueAtTime(900, boomTime + 0.85);
+      gain.gain.setValueAtTime(0.08, boomTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, boomTime + 0.9);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.sfxBus!);
+      osc.start(boomTime);
+      osc.stop(boomTime + 0.92);
     });
   }
 

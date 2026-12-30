@@ -2,13 +2,14 @@ import type { LevelDefinition, SaveData } from '../types';
 import { LEVEL_1 } from './level1';
 import { LEVEL_2 } from './level2';
 import { LEVEL_3 } from './level3';
+import { LEVEL_4 } from './level4';
 
 /**
  * Multi-level registry.
  * Add future LevelDefinition objects here and the welcome screen,
  * unlock progression, and browser save system will support them automatically.
  */
-export const LEVELS: LevelDefinition[] = [LEVEL_1, LEVEL_2, LEVEL_3];
+export const LEVELS: LevelDefinition[] = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4];
 
 export function getLevelById(id: string): LevelDefinition {
   return LEVELS.find((lvl) => lvl.id === id) ?? LEVELS[0];

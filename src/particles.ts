@@ -11,7 +11,7 @@ interface Particle {
   life: number;
   maxLife: number;
   gravity: number;
-  shape: 'square' | 'ring';
+  shape: 'square' | 'ring' | 'spark' | 'star';
 }
 
 export class ParticlePool {
@@ -46,7 +46,7 @@ export class ParticlePool {
     color: string,
     life: number,
     gravity: number,
-    shape: 'square' | 'ring' = 'square',
+    shape: 'square' | 'ring' | 'spark' | 'star' = 'square',
   ): void {
     for (const p of this.pool) {
       if (!p.active) {
@@ -168,26 +168,76 @@ export class ParticlePool {
     }
   }
 
-  emitPortalFirework(x: number, y: number, accent: string, secondary: string, intense = false): void {
-    const palette = ['#ffffff', '#00f5a0', accent, secondary, '#ffbe0b'];
-    this.spawn(x, y, 0, 0, intense ? 86 : 52, '#00f5a0', intense ? 0.55 : 0.4, 0, 'ring');
-    if (intense) {
-      this.spawn(x, y, 0, 0, 64, accent, 0.45, 0, 'ring');
+  emitPolarityFlip(x: number, y: number, newGravityDirection: 1 | -1): void {
+    // Downward pull (1): magenta-gold burst; Upward pull (-1): electric cyan-mint burst
+    const primary = newGravityDirection === 1 ? '#ff4fd8' : '#00f5d4';
+    const secondary = newGravityDirection === 1 ? '#ffbe0b' : '#a855f7';
+    this.spawn(x, y, 0, 0, 38, primary, 0.28, 0, 'ring');
+    const jetSign = newGravityDirection; // eject recoil opposite to new pull direction
+    for (let i = 0; i < 14; i++) {
+      const spread = (Math.random() - 0.5) * Math.PI * 0.9;
+      const spd = 110 + Math.random() * 190;
+      const col = i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? primary : secondary;
+      this.spawn(
+        x + (Math.random() - 0.5) * 14,
+        y + (Math.random() - 0.5) * 10,
+        Math.sin(spread) * spd - 70,
+        jetSign * Math.abs(Math.cos(spread) * spd),
+        i % 3 === 0 ? 5.5 : 4,
+        col,
+        0.24 + Math.random() * 0.14,
+        0,
+        i % 2 === 0 ? 'spark' : 'star',
+      );
     }
-    const count = intense ? 42 : 14;
+  }
+
+  emitPortalStream(centerX: number, centerY: number, accent: string, secondary: string): void {
+    const angle = Math.random() * Math.PI * 2;
+    const radius = 140 + Math.random() * 130;
+    const sx = centerX + Math.cos(angle) * radius;
+    const sy = centerY + Math.sin(angle) * radius;
+    // Spiral inward toward portal core
+    const speed = 280 + Math.random() * 200;
+    const tangent = angle + Math.PI * 0.78;
+    const col = Math.random() < 0.35 ? '#00f5a0' : Math.random() < 0.7 ? accent : secondary;
+    this.spawn(
+      sx,
+      sy,
+      Math.cos(tangent) * speed,
+      Math.sin(tangent) * speed,
+      4.5 + Math.random() * 3,
+      col,
+      0.34 + Math.random() * 0.16,
+      0,
+      'spark',
+    );
+  }
+
+  emitPortalFirework(x: number, y: number, accent: string, secondary: string, intense = false): void {
+    const palette = ['#ffffff', '#00f5a0', accent, secondary, '#ffbe0b', '#ff4fd8'];
+    this.spawn(x, y, 0, 0, intense ? 120 : 62, '#00f5a0', intense ? 0.65 : 0.42, 0, 'ring');
+    this.spawn(x, y, 0, 0, intense ? 90 : 40, accent, intense ? 0.55 : 0.34, 0, 'ring');
+    if (intense) {
+      this.spawn(x, y, 0, 0, 155, '#ffbe0b', 0.72, 0, 'ring');
+    }
+    const count = intense ? 78 : 26;
     for (let i = 0; i < count; i++) {
-      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
-      const spd = (intense ? 180 : 100) + Math.random() * (intense ? 360 : 210);
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.28;
+      const spd = (intense ? 200 : 120) + Math.random() * (intense ? 480 : 260);
       const col = palette[i % palette.length];
+      const shape: Particle['shape'] =
+        i % 3 === 0 ? 'spark' : i % 3 === 1 ? 'star' : 'square';
       this.spawn(
         x + (Math.random() - 0.5) * 14,
         y + (Math.random() - 0.5) * 14,
         Math.cos(angle) * spd,
         Math.sin(angle) * spd,
-        4 + Math.random() * (intense ? 5 : 3.5),
+        (shape === 'star' ? 6.5 : 4.5) + Math.random() * (intense ? 5.5 : 3.5),
         col,
-        (intense ? 0.55 : 0.38) + Math.random() * 0.25,
-        -240,
+        (intense ? 0.72 : 0.46) + Math.random() * 0.32,
+        -210,
+        shape,
       );
     }
   }
@@ -221,12 +271,45 @@ export class ParticlePool {
       ctx.save();
       ctx.globalAlpha = t;
       if (p.shape === 'ring') {
-        const radius = p.size * (1.85 - t * 1.15);
+        const radius = p.size * (1.95 - t * 1.25);
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = Math.max(1.5, 4 * t);
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = Math.max(1.5, 4.5 * t);
         ctx.beginPath();
         ctx.arc(sx, sy, Math.max(2, radius), 0, Math.PI * 2);
         ctx.stroke();
+      } else if (p.shape === 'spark') {
+        const speed = Math.hypot(p.vx, p.vy) || 1;
+        const tail = Math.min(28, Math.max(8, speed * 0.042)) * (0.4 + 0.6 * t);
+        const dx = (p.vx / speed) * tail;
+        const dy = -(p.vy / speed) * tail;
+        ctx.strokeStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 8;
+        ctx.lineWidth = Math.max(1.6, p.size * 0.42 * t);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx - dx, sy - dy);
+        ctx.stroke();
+      } else if (p.shape === 'star') {
+        const r = p.size * (0.45 + 0.75 * t);
+        const inner = r * 0.28;
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - r);
+        ctx.lineTo(sx + inner, sy - inner);
+        ctx.lineTo(sx + r, sy);
+        ctx.lineTo(sx + inner, sy + inner);
+        ctx.lineTo(sx, sy + r);
+        ctx.lineTo(sx - inner, sy + inner);
+        ctx.lineTo(sx - r, sy);
+        ctx.lineTo(sx - inner, sy - inner);
+        ctx.closePath();
+        ctx.fill();
       } else {
         const s = p.size * (0.4 + 0.6 * t);
         ctx.fillStyle = p.color;

@@ -46,7 +46,7 @@ const IMPACT_PAUSE_SECONDS = 0.28;
 const REWIND_BASE_SPEED = 2800; // px/sec fast scroll-back speed (~6.7x forward speed)
 const MAX_REWIND_SECONDS = 4.0;
 const CHECKPOINT_HOLD_SECONDS = 1.0;
-const FINISH_ANIM_SECONDS = 1.45;
+const FINISH_ANIM_SECONDS = 2.35;
 
 type RewindPhase = 'none' | 'impact' | 'rewinding' | 'hold';
 
@@ -71,7 +71,7 @@ export class PulseVectorGame {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: GameRenderer;
   private readonly audio: CyberAudioEngine;
-  private readonly particles = new ParticlePool(340);
+  private readonly particles = new ParticlePool(600);
   private readonly ac = new AbortController();
 
   private save: SaveData;
@@ -99,7 +99,9 @@ export class PulseVectorGame {
   private finishStartX = 0;
   private finishStartY = 0;
   private finishFireworkTimer = 0;
+  private finishStreamTimer = 0;
   private finishSupernovaFired = false;
+  private finishFinaleFired = false;
 
   private cameraX = 0;
   private cameraYOffset = 0;
@@ -269,8 +271,21 @@ export class PulseVectorGame {
     return this.getFlightConfig().spawnY;
   }
 
-  private createFreshPlayer(spawnX: number, spawnYOverride?: number): PlayerState {
+  private getSpawnGravityDirection(checkpointIndex = -1): 1 | -1 {
+    if (checkpointIndex >= 0) {
+      const cp = this.level.checkpoints[checkpointIndex];
+      if (cp?.spawnGravityDirection !== undefined) return cp.spawnGravityDirection;
+    }
+    return this.level.flightConfig?.gravityDirection ?? 1;
+  }
+
+  private createFreshPlayer(
+    spawnX: number,
+    spawnYOverride?: number,
+    spawnGravityOverride?: 1 | -1,
+  ): PlayerState {
     const spawnY = spawnYOverride ?? this.getSpawnY();
+    const gravityDirection = spawnGravityOverride ?? this.getSpawnGravityDirection();
     return {
       x: spawnX,
       y: spawnY,
@@ -285,6 +300,8 @@ export class PulseVectorGame {
       respawnFlash: 0,
       thrusterActive: false,
       thrusterPower: 0,
+      gravityDirection,
+      flipFlash: 0,
       trail: [],
     };
   }
@@ -555,7 +572,9 @@ export class PulseVectorGame {
     this.holdTimer = 0;
     this.finishTimer = 0;
     this.finishFireworkTimer = 0;
+    this.finishStreamTimer = 0;
     this.finishSupernovaFired = false;
+    this.finishFinaleFired = false;
     this.player = this.createFreshPlayer(0);
     this.particles.clear();
     this.jumpHeld = false;
@@ -639,6 +658,7 @@ export class PulseVectorGame {
         minY: Math.max(8, safeSpawnY - 38),
         maxY: Math.min(cfg.ceilingHeightPx - 8, safeSpawnY + p.size + 38),
         spawnY: safeSpawnY,
+        spawnGravityDirection: p.gravityDirection,
         isDebug: true,
       };
     } else {
@@ -780,15 +800,19 @@ export class PulseVectorGame {
     }
     persistSaveData(this.save);
 
-    // Launch celebratory spinning portal-warp animation before showing the Victory modal
+    // Launch 3-act Finish Portal warp spectacle before showing the Victory modal
     this.screen = 'finishing';
     this.finishTimer = 0;
     this.finishStartX = this.player.x;
     this.finishStartY = this.player.y;
     this.finishFireworkTimer = 0;
+    this.finishStreamTimer = 0;
     this.finishSupernovaFired = false;
+    this.finishFinaleFired = false;
     this.player.thrusterActive = false;
     this.player.thrusterPower = 0;
+    this.shakeTimer = 0.24;
+    this.shakeIntensity = 6;
 
     const portalH = this.level.flightConfig?.ceilingHeightPx
       ? this.level.flightConfig.ceilingHeightPx - 8
@@ -812,45 +836,65 @@ export class PulseVectorGame {
       : 280;
     const centerX = this.level.lengthPx;
     const centerY = portalH * 0.48 - PLAYER_SIZE * 0.5;
+    const coreY = portalH * 0.48;
     const zone = this.getCurrentZone(centerX);
 
-    // Smoothly pull the player into an accelerating spiral orbit around the Finish Portal core
-    const pull = easeInOutQuad(Math.min(1, t / 0.72));
-    const orbitRadius = (1 - pull) * 86 * Math.sin(Math.min(1, t / 0.78) * Math.PI * 0.9);
-    const orbitAngle = t * Math.PI * 5.2;
+    // Act 1 -> Act 2: Dramatic accelerating spiral orbit around the Finish Portal core, then implosion!
+    const pull = easeInOutQuad(Math.min(1, t / 0.66));
+    const orbitEnvelope = Math.sin(Math.min(1, t / 0.68) * Math.PI * 0.96);
+    const orbitRadius = (1 - pull * 0.88) * 124 * orbitEnvelope;
+    const orbitAngle = t * Math.PI * 7.4;
     const baseX = this.finishStartX + (centerX - PLAYER_SIZE * 0.5 - this.finishStartX) * pull;
     const baseY = this.finishStartY + (centerY - this.finishStartY) * pull;
 
     this.player.x = baseX + Math.cos(orbitAngle) * orbitRadius;
-    this.player.y = Math.max(8, baseY + Math.sin(orbitAngle) * orbitRadius * 0.85);
-    this.player.rotation += dt * (9 + t * 28);
+    this.player.y = Math.max(8, baseY + Math.sin(orbitAngle) * orbitRadius * 0.88);
+    this.player.rotation += dt * (11 + t * 38);
 
-    // Leave a sparkling spiral trail while orbiting
+    // Leave a dense neon spiral afterimage trail during Acts 1-2
     this.trailTimer += dt;
-    if (this.trailTimer >= 0.018 && t < 0.76) {
+    if (this.trailTimer >= 0.014 && t < 0.68) {
       this.trailTimer = 0;
       this.player.trail.push({ x: this.player.x, y: this.player.y, alpha: 1 });
-      if (this.player.trail.length > 18) this.player.trail.shift();
+      if (this.player.trail.length > 26) this.player.trail.shift();
     }
 
-    // Smoothly centre camera on the Finish Portal so the whole celebration frames cleanly
+    // Inward hyperspace vortex sparks streaming into the portal core during Act 1
+    this.finishStreamTimer += dt;
+    if (this.finishStreamTimer >= 0.022 && t < 0.64) {
+      this.finishStreamTimer = 0;
+      this.particles.emitPortalStream(centerX, coreY, zone.accent, zone.accentSecondary);
+      this.particles.emitPortalStream(centerX, coreY, '#00f5a0', '#ffbe0b');
+    }
+
+    // Smoothly centre camera on the Finish Portal so the whole celebration frames cinematically
     const desiredCamX = centerX - this.renderer.viewportWidth * 0.5;
-    this.cameraX += (desiredCamX - this.cameraX) * Math.min(1, dt * 4.5);
+    this.cameraX += (desiredCamX - this.cameraX) * Math.min(1, dt * 4.8);
     this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 6);
 
-    // Periodic celebratory fireworks during the spin + big supernova burst as the cube warps in!
+    // Periodic cyber-fireworks around the portal during Act 1 & Act 3
     this.finishFireworkTimer += dt;
-    if (this.finishFireworkTimer >= 0.2 && t < 0.65) {
+    if (this.finishFireworkTimer >= 0.22 && (t < 0.58 || (t > 0.78 && t < 0.96))) {
       this.finishFireworkTimer = 0;
-      const fx = centerX + (Math.random() - 0.5) * 140;
-      const fy = portalH * 0.48 + (Math.random() - 0.5) * 140;
+      const spreadX = t > 0.72 ? 260 : 170;
+      const fx = centerX + (Math.random() - 0.5) * spreadX * 2;
+      const fy = coreY + (Math.random() - 0.5) * 180;
       this.particles.emitPortalFirework(fx, fy, zone.accent, zone.accentSecondary, false);
     }
-    if (!this.finishSupernovaFired && t >= 0.68) {
+
+    // Act 2 climax: SUPERNOVA DETONATION right as the spinning cube warps into the singularity!
+    if (!this.finishSupernovaFired && t >= 0.66) {
       this.finishSupernovaFired = true;
-      this.shakeTimer = 0.26;
-      this.shakeIntensity = 7;
-      this.particles.emitPortalFirework(centerX, portalH * 0.48, zone.accent, zone.accentSecondary, true);
+      this.shakeTimer = 0.42;
+      this.shakeIntensity = 12;
+      this.particles.emitPortalFirework(centerX, coreY, zone.accent, zone.accentSecondary, true);
+    }
+
+    // Act 3 twin side-cannon finale fireworks framing the WARP COMPLETE crest!
+    if (!this.finishFinaleFired && t >= 0.76) {
+      this.finishFinaleFired = true;
+      this.particles.emitPortalFirework(centerX - 190, coreY + 45, '#ffbe0b', zone.accent, false);
+      this.particles.emitPortalFirework(centerX + 190, coreY + 45, '#00f5a0', zone.accentSecondary, false);
     }
 
     this.audio.updateVisualPulse(dt, this.finishTimer, false);
@@ -1079,8 +1123,9 @@ export class PulseVectorGame {
   }
 
   /**
-   * Hold-to-thrust cyber flight loop (reusable across levels via level.flightConfig).
-   * Holding Space fires the underside booster jet to climb; releasing lets gravity descend.
+   * Cyber flight loop (reusable across levels via level.flightConfig).
+   * - 'hold-thrust' (Levels 2–3): holding Space fires the booster jet against gravity.
+   * - 'gravity-flip' (Level 4): each press of Space inverts gravity polarity (down <-> up).
    * When flightConfig.lethalBounds is true, touching the ground or ceiling counts as a crash.
    */
   private stepFlightGameplay(dt: number): void {
@@ -1088,24 +1133,49 @@ export class PulseVectorGame {
     const prevY = p.y;
     const cfg = this.getFlightConfig();
     const ceilingTopY = cfg.ceilingHeightPx - p.size;
+    const isFlipMode = cfg.controlMode === 'gravity-flip';
 
     if (p.respawnFlash > 0) {
       p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
     }
-
-    // 1. Hold-to-thrust booster acceleration (per-level tunable gravity, thrust & polarity)
-    const gDir: 1 | -1 = cfg.gravityDirection ?? 1;
-    const thrusting = this.jumpHeld;
-    p.thrusterActive = thrusting;
-    if (thrusting) {
-      p.thrusterPower = Math.min(1, p.thrusterPower + dt * 16);
-      p.vy += gDir * (cfg.thrustAccel - cfg.gravity) * dt;
-    } else {
-      p.thrusterPower = Math.max(0, p.thrusterPower - dt * 12);
-      p.vy -= gDir * cfg.gravity * dt;
+    if (p.flipFlash > 0) {
+      p.flipFlash = Math.max(0, p.flipFlash - dt * 4.5);
     }
-    p.vy = Math.max(cfg.maxVyDown, Math.min(cfg.maxVyUp, p.vy));
-    this.audio.setThrusterActive(thrusting);
+
+    // 1. Vertical control: tap-to-flip gravity (Level 4) OR hold-to-thrust booster (Levels 2–3)
+    let thrusting = false;
+    if (isFlipMode) {
+      if (this.jumpJustPressed) {
+        p.gravityDirection = p.gravityDirection === 1 ? -1 : 1;
+        // Responsive turnaround braking when reversing against existing vertical momentum
+        const brake = cfg.flipBrakeFactor ?? 0.55;
+        if ((p.gravityDirection === 1 && p.vy > 0) || (p.gravityDirection === -1 && p.vy < 0)) {
+          p.vy *= brake;
+        }
+        p.flipFlash = 1;
+        this.audio.playGravityFlip(p.gravityDirection);
+        this.particles.emitPolarityFlip(p.x + p.size * 0.5, p.y + p.size * 0.5, p.gravityDirection);
+      }
+      p.thrusterActive = false;
+      p.thrusterPower = 0;
+      p.vy -= p.gravityDirection * cfg.gravity * dt;
+      p.vy = Math.max(cfg.maxVyDown, Math.min(cfg.maxVyUp, p.vy));
+      this.audio.setThrusterActive(false);
+    } else {
+      const gDir: 1 | -1 = cfg.gravityDirection ?? 1;
+      p.gravityDirection = gDir;
+      thrusting = this.jumpHeld;
+      p.thrusterActive = thrusting;
+      if (thrusting) {
+        p.thrusterPower = Math.min(1, p.thrusterPower + dt * 16);
+        p.vy += gDir * (cfg.thrustAccel - cfg.gravity) * dt;
+      } else {
+        p.thrusterPower = Math.max(0, p.thrusterPower - dt * 12);
+        p.vy -= gDir * cfg.gravity * dt;
+      }
+      p.vy = Math.max(cfg.maxVyDown, Math.min(cfg.maxVyUp, p.vy));
+      this.audio.setThrusterActive(thrusting);
+    }
 
     // 2. Integrate horizontal & vertical flight position
     p.x += this.level.speed * dt;
@@ -1148,13 +1218,17 @@ export class PulseVectorGame {
     const targetRot = Math.max(-0.42, Math.min(0.42, -Math.atan2(p.vy, this.level.speed) * 0.85));
     p.rotation += (targetRot - p.rotation) * Math.min(1, dt * 14);
 
-    // 5. Motion trail & booster flame particles (underside normally, top nozzle when inverted)
+    // 5. Motion trail & booster/polarity particles
     this.trailTimer += dt;
     if (this.trailTimer >= 0.022) {
       this.trailTimer = 0;
       p.trail.push({ x: p.x, y: p.y, alpha: 1 });
       if (p.trail.length > 14) p.trail.shift();
-      if (thrusting) {
+      if (isFlipMode) {
+        const sparkCol = p.gravityDirection === 1 ? '#ff4fd8' : '#00f5d4';
+        this.particles.emitTrailSpark(p.x + 4, p.y + p.size * 0.5, sparkCol);
+      } else if (thrusting) {
+        const gDir = p.gravityDirection;
         const nozzleY = gDir === -1 ? p.y + p.size + 2 : p.y - 2;
         this.particles.emitThrusterFlame(
           p.x + p.size * 0.5,
@@ -1517,7 +1591,8 @@ export class PulseVectorGame {
     }
 
     const spawnY = this.getSpawnY(this.activeCheckpointIndex);
-    this.player = this.createFreshPlayer(this.rewindTargetX, spawnY);
+    const spawnGravityDir = this.getSpawnGravityDirection(this.activeCheckpointIndex);
+    this.player = this.createFreshPlayer(this.rewindTargetX, spawnY, spawnGravityDir);
     this.player.respawnFlash = 1;
     this.cameraX = this.rewindTargetX - this.getPlayerLeadOffset();
     this.cameraYOffset = 0;
@@ -1613,7 +1688,7 @@ export class PulseVectorGame {
   private installTestHooks(): void {
     const win = window as unknown as {
       render_game_to_text?: () => string;
-      advanceTime?: (ms: number) => void;
+      advanceTime?: (ms: number, skipRender?: boolean) => void;
     };
 
     win.render_game_to_text = () => {
@@ -1639,6 +1714,7 @@ export class PulseVectorGame {
           id: this.level.id,
           name: this.level.name,
           mode: this.level.mode ?? 'runner',
+          controlMode: this.level.flightConfig?.controlMode ?? 'hold-thrust',
           worldTheme: this.level.worldTheme ?? 'neon-circuit',
           gravityDirection: this.level.flightConfig?.gravityDirection ?? 1,
           durationSeconds: this.level.durationSeconds,
@@ -1652,6 +1728,7 @@ export class PulseVectorGame {
           grounded: this.player.grounded,
           alive: this.player.alive,
           thrusterActive: this.player.thrusterActive,
+          gravityDirection: this.player.gravityDirection,
         },
         lives: this.lives,
         maxLives: this.level.maxLives,
@@ -1680,14 +1757,16 @@ export class PulseVectorGame {
       return JSON.stringify(payload);
     };
 
-    win.advanceTime = (ms: number) => {
+    win.advanceTime = (ms: number, skipRender = false) => {
       const totalSeconds = Math.max(0, ms) / 1000;
       const steps = Math.max(1, Math.round(totalSeconds / FIXED_DT));
       const dt = totalSeconds / steps;
       for (let i = 0; i < steps; i++) {
         this.stepSimulation(dt);
       }
-      this.renderFrame();
+      if (!skipRender) {
+        this.renderFrame();
+      }
     };
   }
 
