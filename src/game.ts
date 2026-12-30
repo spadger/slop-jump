@@ -10,6 +10,7 @@ import { ParticlePool } from './particles';
 import { GameRenderer } from './renderer';
 import { loadSaveData, persistSaveData } from './storage';
 import type {
+  Checkpoint,
   FlightPhysicsConfig,
   GameScreen,
   LevelDefinition,
@@ -309,6 +310,12 @@ export class PulseVectorGame {
           return;
         }
 
+        if (e.code === 'Digit1' && !e.repeat && this.screen === 'playing') {
+          e.preventDefault();
+          this.placeDebugCheckpoint();
+          return;
+        }
+
         if (e.code === 'Escape' || e.code === 'KeyP') {
           if (this.screen === 'playing') {
             e.preventDefault();
@@ -576,16 +583,64 @@ export class PulseVectorGame {
     this.hudCheckpointMarkersEl.innerHTML = '';
 
     for (const cp of this.level.checkpoints) {
-      const pct = (cp.x / this.level.lengthPx) * 100;
-      const dot = document.createElement('span');
-      dot.className = 'hud-cp-dot';
-      dot.style.left = `${pct.toFixed(2)}%`;
-      dot.title = `${cp.label} — ${cp.zoneName}`;
-      dot.dataset.cpIndex = String(cp.index);
-      this.hudCheckpointMarkersEl.appendChild(dot);
+      this.appendCheckpointHudMarker(cp);
     }
 
     this.renderLifePips();
+  }
+
+  private appendCheckpointHudMarker(cp: Checkpoint): void {
+    const pct = Math.max(0, Math.min(100, (cp.x / this.level.lengthPx) * 100));
+    const dot = document.createElement('span');
+    dot.className = `hud-cp-dot${cp.activated ? ' activated' : ''}`;
+    dot.style.left = `${pct.toFixed(2)}%`;
+    dot.title = `${cp.label} — ${cp.zoneName}`;
+    dot.dataset.cpIndex = String(cp.index);
+    this.hudCheckpointMarkersEl.appendChild(dot);
+  }
+
+  /** Debug playtest helper: pressing `1` drops and activates a checkpoint at the player's current spot */
+  private placeDebugCheckpoint(): void {
+    const p = this.player;
+    const cpX = Math.max(0, Math.min(this.level.lengthPx - 40, Math.round(p.x)));
+    const newIndex = this.level.checkpoints.length;
+    const zone = this.getCurrentZone(cpX);
+    const isFlight = this.level.mode === 'flight';
+
+    let cp: Checkpoint;
+    if (isFlight) {
+      const cfg = this.getFlightConfig();
+      const safeSpawnY = Math.max(
+        18,
+        Math.min(cfg.ceilingHeightPx - p.size - 18, Math.round(p.y)),
+      );
+      cp = {
+        index: newIndex,
+        x: cpX,
+        label: `DBG ${newIndex + 1}`,
+        zoneName: zone.name,
+        activated: true,
+        minY: Math.max(8, safeSpawnY - 38),
+        maxY: Math.min(cfg.ceilingHeightPx - 8, safeSpawnY + p.size + 38),
+        spawnY: safeSpawnY,
+      };
+    } else {
+      cp = {
+        index: newIndex,
+        x: cpX,
+        label: `DBG ${newIndex + 1}`,
+        zoneName: zone.name,
+        activated: true,
+      };
+    }
+
+    this.level.checkpoints.push(cp);
+    this.activeCheckpointIndex = newIndex;
+    this.appendCheckpointHudMarker(cp);
+    this.audio.playCheckpoint();
+    this.particles.emitCheckpointBurst(cpX, isFlight ? (cp.spawnY ?? 0) : 0);
+    const pct = Math.floor((cpX / this.level.lengthPx) * 100);
+    this.showToast(`DEBUG CHECKPOINT SET`, `${cp.label} saved at ${pct}%`, 'checkpoint', 1.4);
   }
 
   private renderLifePips(): void {
@@ -1189,8 +1244,9 @@ export class PulseVectorGame {
       this.audio.playHit();
       const lifeWord = this.lives === 1 ? 'life' : 'lives';
       if (this.activeCheckpointIndex >= 0) {
+        const cpLabel = this.level.checkpoints[this.activeCheckpointIndex]?.label ?? `CP ${this.activeCheckpointIndex + 1}`;
         this.showToast(
-          `REWINDING TO CHECKPOINT ${this.activeCheckpointIndex + 1}`,
+          `REWINDING TO ${cpLabel}`,
           `${this.lives} ${lifeWord} remaining`,
           'danger',
           this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
@@ -1298,10 +1354,11 @@ export class PulseVectorGame {
       for (const obs of this.level.obstacles) {
         if (obs.x >= this.rewindTargetX - 40) obs.triggered = false;
       }
-      const label =
+      const cpLabel =
         this.activeCheckpointIndex >= 0
-          ? `CHECKPOINT ${this.activeCheckpointIndex + 1} — READY`
-          : 'START — READY';
+          ? this.level.checkpoints[this.activeCheckpointIndex]?.label ?? `CP ${this.activeCheckpointIndex + 1}`
+          : null;
+      const label = cpLabel ? `${cpLabel} — READY` : 'START — READY';
       const lifeWord = this.lives === 1 ? 'life' : 'lives';
       this.showToast(label, `${this.lives} ${lifeWord} remaining`, 'info', CHECKPOINT_HOLD_SECONDS);
     }
