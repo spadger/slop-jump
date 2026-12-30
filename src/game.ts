@@ -48,7 +48,7 @@ const MAX_REWIND_SECONDS = 4.0;
 const CHECKPOINT_HOLD_SECONDS = 1.0;
 const FINISH_ANIM_SECONDS = 2.35;
 const GRAVITY_FLIP_SPIN_RAD = Math.PI * 3; // 540 degrees (1.5 full turns)
-const GRAVITY_FLIP_SPIN_SECONDS = 0.5; // 500 ms spin duration
+const GRAVITY_FLIP_SPIN_SECONDS = 0.25; // 250 ms spin duration
 
 type RewindPhase = 'none' | 'impact' | 'rewinding' | 'hold';
 
@@ -1180,7 +1180,7 @@ export class PulseVectorGame {
           p.vy *= brake;
         }
         p.flipFlash = 1;
-        // Spin 540 degrees (1.5 turns) over 500 ms so the cube physically rotates upright <-> upside-down
+        // Spin 540 degrees (1.5 turns) over 250 ms so the cube physically rotates upright <-> upside-down
         p.flipSpinStart = p.flipSpinAngle;
         const approxTarget = p.flipSpinAngle + GRAVITY_FLIP_SPIN_RAD;
         const parityOffset = p.gravityDirection === -1 ? Math.PI : 0;
@@ -1249,7 +1249,7 @@ export class PulseVectorGame {
       return;
     }
 
-    // 4. Responsive flight pitch tilt (+ 540-deg / 500ms spin on gravity flips in Level 4!)
+    // 4. Responsive flight pitch tilt (+ 540-deg / 250ms spin on gravity flips in Level 4!)
     const targetTilt = Math.max(-0.42, Math.min(0.42, -Math.atan2(p.vy, this.level.speed) * 0.85));
     if (isFlipMode) {
       if (p.flipSpinElapsed < GRAVITY_FLIP_SPIN_SECONDS) {
