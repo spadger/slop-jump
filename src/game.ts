@@ -662,25 +662,6 @@ export class PulseVectorGame {
     this.showToast('DEBUG CHECKPOINT SET', `Moved to ${pct}%`, 'checkpoint', 1.4);
   }
 
-  private removeDebugCheckpoints(): void {
-    let removed = false;
-    for (let i = this.level.checkpoints.length - 1; i >= 0; i--) {
-      if (this.level.checkpoints[i].isDebug) {
-        this.level.checkpoints.splice(i, 1);
-        const dot = this.hudCheckpointMarkersEl.children[i];
-        if (dot) dot.remove();
-        removed = true;
-      }
-    }
-    if (removed) {
-      this.level.checkpoints.forEach((cp, idx) => {
-        cp.index = idx;
-        const dot = this.hudCheckpointMarkersEl.children[idx] as HTMLElement | undefined;
-        if (dot) dot.dataset.cpIndex = String(idx);
-      });
-    }
-  }
-
   private renderLifePips(): void {
     this.hudLivesEl.innerHTML = '';
     for (let i = 0; i < this.level.maxLives; i++) {
@@ -1298,16 +1279,18 @@ export class PulseVectorGame {
         );
       }
     } else {
-      // Ran out of lives: scroll all the way back to start of level (max 4s), then restore all 4 lives
+      // Ran out of lives: if a debug checkpoint is placed, keep it active and rewind there with 4 fresh lives;
+      // otherwise scroll all the way back to the start of the level (max 4s) and restore all 4 lives.
       this.pendingFullReset = true;
-      this.rewindTargetX = 0;
-      const dist = Math.max(0, this.rewindStartX);
+      const debugIdx = this.level.checkpoints.findIndex((c) => c.isDebug);
+      this.rewindTargetX = debugIdx >= 0 ? this.level.checkpoints[debugIdx].x : 0;
+      const dist = Math.max(0, Math.abs(this.rewindStartX - this.rewindTargetX));
       this.rewindDuration =
         dist < 40 ? 0.2 : Math.min(MAX_REWIND_SECONDS, Math.max(0.5, dist / REWIND_BASE_SPEED));
 
       this.audio.playFullReset();
       this.showToast(
-        'OUT OF LIVES — REWINDING TO START',
+        debugIdx >= 0 ? 'OUT OF LIVES — REWINDING TO DBG' : 'OUT OF LIVES — REWINDING TO START',
         `Restoring all ${this.level.maxLives} lives`,
         'danger',
         this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
@@ -1336,7 +1319,9 @@ export class PulseVectorGame {
       const rawT = this.rewindDuration > 0 ? this.rewindElapsed / this.rewindDuration : 1;
       const easedT = easeInOutQuad(rawT);
 
-      const targetY = this.getSpawnY(this.pendingFullReset ? -1 : this.activeCheckpointIndex);
+      const debugIdx = this.level.checkpoints.findIndex((c) => c.isDebug);
+      const targetCpIdx = this.pendingFullReset ? (debugIdx >= 0 ? debugIdx : -1) : this.activeCheckpointIndex;
+      const targetY = this.getSpawnY(targetCpIdx);
       this.player.x = this.rewindStartX + (this.rewindTargetX - this.rewindStartX) * easedT;
       this.player.y = this.rewindStartY + (targetY - this.rewindStartY) * easedT;
       this.player.rotation -= ROTATION_SPEED * 2.6 * dt;
@@ -1344,10 +1329,11 @@ export class PulseVectorGame {
       this.cameraX = this.player.x - this.getPlayerLeadOffset();
       this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 10);
 
-      // During a 0-lives full reset, visibly deactivate checkpoints as we scroll back past them
+      // During a 0-lives reset, visibly deactivate standard checkpoints as we scroll back past them
+      // (the debug checkpoint always persists)
       if (this.pendingFullReset) {
         for (const cp of this.level.checkpoints) {
-          if (cp.activated && this.player.x < cp.x) {
+          if (!cp.isDebug && cp.activated && this.player.x < cp.x) {
             cp.activated = false;
           }
         }
@@ -1378,17 +1364,22 @@ export class PulseVectorGame {
 
     if (this.pendingFullReset) {
       this.lives = this.level.maxLives;
-      this.activeCheckpointIndex = -1;
-      this.removeDebugCheckpoints();
+      const debugIdx = this.level.checkpoints.findIndex((c) => c.isDebug);
+      this.activeCheckpointIndex = debugIdx >= 0 ? debugIdx : -1;
       for (const cp of this.level.checkpoints) {
-        cp.activated = false;
+        cp.activated = Boolean(cp.isDebug);
       }
       for (const obs of this.level.obstacles) {
-        obs.triggered = false;
+        if (obs.x >= this.rewindTargetX - 40) obs.triggered = false;
       }
       this.pendingFullReset = false;
       this.renderLifePips();
-      this.showToast('START — READY', `All ${this.level.maxLives} lives restored`, 'checkpoint', CHECKPOINT_HOLD_SECONDS);
+      this.showToast(
+        debugIdx >= 0 ? 'DBG — READY' : 'START — READY',
+        `All ${this.level.maxLives} lives restored`,
+        'checkpoint',
+        CHECKPOINT_HOLD_SECONDS,
+      );
     } else {
       for (const obs of this.level.obstacles) {
         if (obs.x >= this.rewindTargetX - 40) obs.triggered = false;
