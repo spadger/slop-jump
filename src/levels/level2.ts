@@ -1,55 +1,71 @@
-import type { LevelDefinition, ZoneTheme } from '../types';
+import type { FlightPhysicsConfig, LevelDefinition, ZoneTheme } from '../types';
 import { LevelBuilder, TILE } from './builder';
 
 const BPM = 120;
-const SPEED = 380; // px/sec — relaxed, readable flight pace
+const SPEED = 380; // px/sec — readable flight pace
 const TOTAL_BARS = 30; // 30 bars at 120 BPM = exactly 60.0 seconds (1:00)
 const DURATION_SECONDS = (TOTAL_BARS * 4 * 60) / BPM;
 const LENGTH_PX = Math.round(SPEED * DURATION_SECONDS); // 22,800 px
-const CEILING_TILES = 9;
-const CEILING_HEIGHT_PX = CEILING_TILES * TILE; // 396 px
+const CEILING_TILES = 11;
+const CEILING_HEIGHT_PX = CEILING_TILES * TILE; // 484 px (taller flight corridor)
+
+const LEVEL_2_FLIGHT_CONFIG: FlightPhysicsConfig = {
+  gravity: 1050, // px/sec^2 downward pull (unchanged)
+  thrustAccel: 2550, // px/sec^2 stronger booster thrust (+1500 net climb)
+  maxVyUp: 390,
+  maxVyDown: -340,
+  ceilingHeightPx: CEILING_HEIGHT_PX,
+  spawnY: Math.round(CEILING_HEIGHT_PX * 0.45), // 218 px mid-air hover start
+  lethalBounds: true, // Ground and ceiling are both lethal obstacles
+};
 
 function buildLevel2(): LevelDefinition {
   const b = new LevelBuilder(BPM, SPEED);
 
   // =========================================================================
   // ZONE 1: SMELTER APPROACH (Bars 0–10 | 0:00 – 0:20)
-  // Open 5.5s take-off runway followed by wide introductory single pillars & gates
+  // 4-second open hover runway, then steady introductory pillars & wide gates
   // =========================================================================
-  b.floorPillar(3, 0, 2.2);
-  b.ceilingPillar(4, 2, 2.5, CEILING_TILES);
-  b.flightGate(6, 0, 2.25, 4.5, CEILING_TILES);
-  b.flightGate(7, 2, 1.25, 4.5, CEILING_TILES);
-  b.flightGate(9, 0, 3.0, 4.25, CEILING_TILES);
+  b.floorPillar(2, 1, 2.8);
+  b.ceilingPillar(3, 2, 3.0, CEILING_TILES);
+  b.flightGate(4, 3, 2.5, 4.5, CEILING_TILES);
+  b.flightGate(6, 0, 4.25, 4.25, CEILING_TILES);
+  b.flightGate(7, 1, 1.75, 4.25, CEILING_TILES);
+  b.flightGate(8, 2, 3.75, 4.0, CEILING_TILES);
+  b.floorPillar(9, 3, 3.5);
 
   // =========================================================================
   // ZONE 2: PLASMA CONDUIT (Bars 10–20 | 0:20 – 0:40)
-  // Smooth ascending wave, mid-air choice island, and gentle descending wave
+  // Rising & diving slalom waves across the 11-tile sky + floating forge islands
   // =========================================================================
-  b.flightGate(10, 2, 1.0, 4.0, CEILING_TILES);
-  b.flightGate(12, 0, 2.5, 4.0, CEILING_TILES);
-  b.flightGate(13, 2, 4.0, 4.0, CEILING_TILES);
+  b.flightGate(10, 3, 1.5, 4.0, CEILING_TILES);
+  b.flightGate(12, 0, 3.25, 4.0, CEILING_TILES);
+  b.flightGate(13, 1, 5.25, 4.0, CEILING_TILES);
 
-  // Floating forge monolith — clean air both above (3.75 tiles) and below (3.5 tiles)
-  b.floatingIsland(15, 1, 3.5, 3.0, 1.75);
+  // Floating forge monolith — open lanes above (4.0 tiles) and below (4.75 tiles)
+  b.floatingIsland(14, 2, 4.75, 3.0, 2.25);
 
-  b.flightGate(17, 0, 3.25, 4.0, CEILING_TILES);
-  b.flightGate(18, 2, 1.5, 4.0, CEILING_TILES);
+  b.flightGate(16, 0, 4.5, 3.75, CEILING_TILES);
+  b.flightGate(17, 1, 2.0, 3.75, CEILING_TILES);
+  b.ceilingPillar(18, 2, 4.5, CEILING_TILES);
+  b.flightGate(19, 2, 3.5, 3.75, CEILING_TILES);
 
   // =========================================================================
   // ZONE 3: SOLAR CORE (Bars 20–30 | 0:40 – 1:00)
-  // Rhythmic 3-gate weave, steady-hover conduit tunnel, twin S-curve islands & finish glide
+  // Tighter rhythmic weaves, stepped conduit tunnel, staggered islands & finish glide
   // =========================================================================
-  b.flightGate(20, 0, 2.75, 3.75, CEILING_TILES);
-  b.flightGate(21, 2, 1.5, 3.75, CEILING_TILES);
-  b.flightGate(23, 0, 3.5, 3.75, CEILING_TILES);
+  b.flightGate(20, 3, 5.25, 3.75, CEILING_TILES);
+  b.flightGate(21, 3, 2.0, 3.75, CEILING_TILES);
+  b.flightGate(22, 3, 4.25, 3.5, CEILING_TILES);
 
-  // Wide steady-hover plasma conduit tunnel
-  b.flightGate(24, 3, 2.75, 3.75, CEILING_TILES, 4.0);
+  // Stepped steady-hover plasma conduit tunnel (2 offset wide chambers)
+  b.flightGate(24, 0, 3.0, 3.75, CEILING_TILES, 3.5);
+  b.flightGate(25, 1, 4.25, 3.75, CEILING_TILES, 3.5);
 
-  // Staggered mid-air islands guiding a smooth S-curve to the finish portal
-  b.floatingIsland(26, 2, 4.75, 2.5, 1.75);
-  b.floatingIsland(27, 3, 2.0, 2.5, 1.75);
+  // Staggered triple forge islands for an engaging S-curve finale
+  b.floatingIsland(26, 2, 6.25, 2.5, 2.0);
+  b.floatingIsland(27, 2, 2.25, 2.5, 2.0);
+  b.flightGate(28, 2, 3.75, 3.75, CEILING_TILES);
 
   const zones: ZoneTheme[] = [
     {
@@ -91,17 +107,17 @@ function buildLevel2(): LevelDefinition {
     number: 2,
     name: '02 // SOLAR FORGE',
     subtitle: 'Thruster Flight · Solar Forge',
-    difficulty: 'INTRO FLIGHT',
+    difficulty: 'FLIGHT INTRO',
     mode: 'flight',
     worldTheme: 'solar-forge',
     musicTrack: 'solar-forge',
-    ceilingHeightPx: CEILING_HEIGHT_PX,
+    flightConfig: LEVEL_2_FLIGHT_CONFIG,
     bpm: BPM,
     speed: SPEED,
     durationSeconds: DURATION_SECONDS,
     lengthPx: LENGTH_PX,
     maxLives: 4,
-    checkpoints: [], // 0 checkpoints by design for this 1-minute intro flight level
+    checkpoints: [], // 0 checkpoints by design for this 1-minute flight level
     zones,
     obstacles: built.obstacles,
   };

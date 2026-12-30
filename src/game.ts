@@ -10,6 +10,7 @@ import { ParticlePool } from './particles';
 import { GameRenderer } from './renderer';
 import { loadSaveData, persistSaveData } from './storage';
 import type {
+  FlightPhysicsConfig,
   GameScreen,
   LevelDefinition,
   Obstacle,
@@ -29,11 +30,16 @@ const COYOTE_TIME = 0.065;
 const JUMP_BUFFER_TIME = 0.095;
 const ROTATION_SPEED = (Math.PI / 2) / 0.285; // ~180 deg per full flat jump
 
-// Hold-to-thrust flight physics (Level 2 — Solar Forge)
-const FLIGHT_GRAVITY = 1050; // px/sec^2 downward pull when booster is off
-const FLIGHT_THRUST_ACCEL = 2200; // px/sec^2 upward booster force (+1150 net climb)
-const FLIGHT_MAX_VY_UP = 340;
-const FLIGHT_MAX_VY_DOWN = -340;
+// Default hold-to-thrust flight physics (overridden per-level via level.flightConfig)
+const DEFAULT_FLIGHT_CONFIG: FlightPhysicsConfig = {
+  gravity: 1050,
+  thrustAccel: 2550,
+  maxVyUp: 390,
+  maxVyDown: -340,
+  ceilingHeightPx: 484,
+  spawnY: 218,
+  lethalBounds: true,
+};
 
 const IMPACT_PAUSE_SECONDS = 0.28;
 const REWIND_BASE_SPEED = 2800; // px/sec fast scroll-back speed (~6.7x forward speed)
@@ -233,20 +239,30 @@ export class PulseVectorGame {
   private cloneLevel(def: LevelDefinition): LevelDefinition {
     return {
       ...def,
+      flightConfig: def.flightConfig ? { ...def.flightConfig } : undefined,
       checkpoints: def.checkpoints.map((c) => ({ ...c, activated: false })),
       zones: def.zones.map((z) => ({ ...z })),
       obstacles: def.obstacles.map((o) => ({ ...o, triggered: false })),
     };
   }
 
+  private getFlightConfig(): FlightPhysicsConfig {
+    return this.level.flightConfig ?? DEFAULT_FLIGHT_CONFIG;
+  }
+
+  private getSpawnY(): number {
+    return this.level.mode === 'flight' ? this.getFlightConfig().spawnY : 0;
+  }
+
   private createFreshPlayer(spawnX: number): PlayerState {
+    const spawnY = this.getSpawnY();
     return {
       x: spawnX,
-      y: 0,
+      y: spawnY,
       vy: 0,
       size: PLAYER_SIZE,
       rotation: 0,
-      grounded: true,
+      grounded: spawnY <= 0,
       alive: true,
       coyoteTimer: 0,
       jumpBufferTimer: 0,
@@ -881,45 +897,61 @@ export class PulseVectorGame {
   }
 
   /**
-   * Hold-to-thrust cyber flight loop (Level 2 — Solar Forge).
+   * Hold-to-thrust cyber flight loop (reusable across levels via level.flightConfig).
    * Holding Space fires the underside booster jet to climb; releasing lets gravity descend.
-   * Floor (y = 0) and overhead forge ceiling rail are safe to graze; all forge pillars are lethal.
+   * When flightConfig.lethalBounds is true, touching the ground or ceiling counts as a crash.
    */
   private stepFlightGameplay(dt: number): void {
     const p = this.player;
     const prevY = p.y;
-    const ceilingY = (this.level.ceilingHeightPx ?? 396) - p.size;
+    const cfg = this.getFlightConfig();
+    const ceilingTopY = cfg.ceilingHeightPx - p.size;
 
     if (p.respawnFlash > 0) {
       p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
     }
 
-    // 1. Hold-to-thrust booster acceleration
+    // 1. Hold-to-thrust booster acceleration (per-level tunable gravity & thrust)
     const thrusting = this.jumpHeld;
     p.thrusterActive = thrusting;
     if (thrusting) {
       p.thrusterPower = Math.min(1, p.thrusterPower + dt * 16);
-      p.vy += (FLIGHT_THRUST_ACCEL - FLIGHT_GRAVITY) * dt;
+      p.vy += (cfg.thrustAccel - cfg.gravity) * dt;
     } else {
       p.thrusterPower = Math.max(0, p.thrusterPower - dt * 12);
-      p.vy -= FLIGHT_GRAVITY * dt;
+      p.vy -= cfg.gravity * dt;
     }
-    p.vy = Math.max(FLIGHT_MAX_VY_DOWN, Math.min(FLIGHT_MAX_VY_UP, p.vy));
+    p.vy = Math.max(cfg.maxVyDown, Math.min(cfg.maxVyUp, p.vy));
     this.audio.setThrusterActive(thrusting);
 
     // 2. Integrate horizontal & vertical flight position
     p.x += this.level.speed * dt;
     p.y += p.vy * dt;
 
-    // Safe floor and overhead ceiling rail clamps
+    // Floor & ceiling bounds resolution (lethal obstacles when cfg.lethalBounds is true)
     p.grounded = false;
-    if (p.y <= 0) {
-      p.y = 0;
-      if (p.vy < 0) p.vy = 0;
-      p.grounded = true;
-    } else if (p.y >= ceilingY) {
-      p.y = ceilingY;
-      if (p.vy > 0) p.vy = 0;
+    if (cfg.lethalBounds) {
+      if (p.y <= 2) {
+        p.y = 0;
+        this.handleObstacleHit();
+        this.jumpJustPressed = false;
+        return;
+      }
+      if (p.y >= ceilingTopY - 2) {
+        p.y = ceilingTopY;
+        this.handleObstacleHit();
+        this.jumpJustPressed = false;
+        return;
+      }
+    } else {
+      if (p.y <= 0) {
+        p.y = 0;
+        if (p.vy < 0) p.vy = 0;
+        p.grounded = true;
+      } else if (p.y >= ceilingTopY) {
+        p.y = ceilingTopY;
+        if (p.vy > 0) p.vy = 0;
+      }
     }
 
     // 3. Static obstacle collision check
@@ -1191,8 +1223,9 @@ export class PulseVectorGame {
       const rawT = this.rewindDuration > 0 ? this.rewindElapsed / this.rewindDuration : 1;
       const easedT = easeInOutQuad(rawT);
 
+      const targetY = this.getSpawnY();
       this.player.x = this.rewindStartX + (this.rewindTargetX - this.rewindStartX) * easedT;
-      this.player.y = this.rewindStartY * Math.max(0, 1 - rawT * 2.4);
+      this.player.y = this.rewindStartY + (targetY - this.rewindStartY) * easedT;
       this.player.rotation -= ROTATION_SPEED * 2.6 * dt;
 
       this.cameraX = this.player.x - this.getPlayerLeadOffset();
@@ -1260,7 +1293,7 @@ export class PulseVectorGame {
     this.cameraYOffset = 0;
 
     const zone = this.getCurrentZone(this.rewindTargetX);
-    this.particles.emitRespawnBeam(this.rewindTargetX + PLAYER_SIZE * 0.5, 0, zone.accent);
+    this.particles.emitRespawnBeam(this.rewindTargetX + PLAYER_SIZE * 0.5, this.getSpawnY(), zone.accent);
     this.updateHud();
 
     // Pause 1.0 second at the destination checkpoint before resuming forward motion

@@ -41,6 +41,23 @@ export interface ZoneTheme {
   accentSecondary: string;
 }
 
+export interface FlightPhysicsConfig {
+  /** Downward gravity acceleration in px/sec^2 */
+  gravity: number;
+  /** Upward booster acceleration in px/sec^2 (net climb = thrustAccel - gravity) */
+  thrustAccel: number;
+  /** Maximum upward vertical speed in px/sec */
+  maxVyUp: number;
+  /** Maximum downward vertical speed in px/sec (negative) */
+  maxVyDown: number;
+  /** Overhead ceiling height in world pixels above ground (y = 0) */
+  ceilingHeightPx: number;
+  /** Initial hover altitude (player bottom Y above ground) at start and respawn */
+  spawnY: number;
+  /** When true, touching the ground (y = 0) or ceiling counts as an obstacle hit */
+  lethalBounds: boolean;
+}
+
 export interface LevelDefinition {
   id: string;
   number: number;
@@ -53,8 +70,8 @@ export interface LevelDefinition {
   worldTheme?: WorldTheme;
   /** Procedural cyber-synth music track identifier */
   musicTrack?: MusicTrackId;
-  /** Optional ceiling height in world pixels above ground (used in flight mode) */
-  ceilingHeightPx?: number;
+  /** Per-level flight physics tuning (reusable across future flight levels) */
+  flightConfig?: FlightPhysicsConfig;
   bpm: number;
   /** Horizontal scroll speed in px/sec */
   speed: number;

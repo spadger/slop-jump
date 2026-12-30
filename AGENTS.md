@@ -77,9 +77,10 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **Mode / Theme / Track:** `flight` (hold-to-thrust) · `solar-forge` (molten amber/copper/obsidian industrial megastructures, rising embers, rotating solar reactor sun, riveted ceiling rail) · 120 BPM D-minor industrial cyber-synth
 - **Duration:** `60.0` seconds (`30` bars at 120 BPM, `22,800` px at `380` px/s)
 - **Checkpoints:** `0` checkpoints (introductory 1-minute flight level; obstacle hits rewind to `x = 0` using the same max-4 s scroll-back + backwards D-minor music + 1 s hold)
-- **Flight physics (`FIXED_DT = 1/120` s):** `FLIGHT_GRAVITY = 1050` px/s², `FLIGHT_THRUST_ACCEL = 2200` px/s² (`+1150` net climb while Space is held), vertical speed clamped to `[-340, +340]` px/s, corridor height `396` px (`9` tiles). Floor and ceiling rails are safe to graze; all static forge pillars use a `6` px forgiveness inset and cost 1 life on contact.
+- **Per-level flight config (`level.flightConfig`):** Reusable across future flight levels (`gravity`, `thrustAccel`, `maxVyUp`, `maxVyDown`, `ceilingHeightPx`, `spawnY`, `lethalBounds`).
+- **Level 2 physics (`FIXED_DT = 1/120` s):** `gravity = 1050` px/s², `thrustAccel = 2550` px/s² (`+1500` net climb while Space is held), vertical speed clamped to `[-340, +390]` px/s, corridor height `484` px (`11` tiles), mid-air spawn & rewind hover altitude `spawnY = 218` px. `lethalBounds: true` — touching either the molten floor or overhead ceiling costs 1 life (rendered with crimson-orange hazard teeth). Static forge pillars use a `6` px forgiveness inset and cost 1 life on contact.
 - **Booster visuals & audio:** Holding Space fires a flickering solar-orange/gold/white plasma flame + ember particles directly underneath the cube's under-mounted thruster nozzle along with a smooth booster jet hum (`audio.setThrusterActive`).
-- **Course:** 100% static introductory obstacles (no moving obstacles) — open 5.5 s take-off runway, single pillars, wide 4.5–3.75 tile Flappy-style gates, gentle ascending/descending waves, mid-air choice islands, and a wide steady-hover plasma conduit tunnel.
+- **Course:** 23 static obstacle formations across 30 bars (no moving obstacles) — 4 s open hover runway, single pillars, 4.5–3.5 tile Flappy-style gates spaced every 1–1.25 bars, rising/diving slalom waves across the 11-tile sky, floating choice islands, and a stepped 2-chamber plasma conduit tunnel.
 
 ## Testing & Verification
 

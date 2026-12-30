@@ -49,7 +49,15 @@ export class GameRenderer {
 
   private getGroundYForLevel(level: LevelDefinition): number {
     if (level.mode === 'flight') {
-      return Math.round(this.height * 0.82);
+      const ceilingH = level.flightConfig?.ceilingHeightPx ?? 484;
+      const topClearance = 82; // cleanly clears the 64px top HUD bar
+      const slack = this.height - topClearance - ceilingH;
+      if (slack >= 64) {
+        // Centre the tall flight corridor comfortably below the HUD with glowing floor below
+        const bottomMargin = Math.max(64, Math.round(slack * 0.52));
+        return Math.round(this.height - bottomMargin);
+      }
+      return Math.round(this.height * 0.88);
     }
     return this.groundScreenY;
   }
@@ -90,17 +98,30 @@ export class GameRenderer {
     }
 
     // 3. Perspective ground floor (+ riveted overhead ceiling rail in flight mode)
-    this.drawGround(ctx, width, height, groundY, frame.cameraX, frame.zone, frame.beatPulse, isSolarForge);
-    if (isFlight && frame.level.ceilingHeightPx) {
+    const ceilingHeightPx = frame.level.flightConfig?.ceilingHeightPx;
+    const lethalBounds = Boolean(isFlight && frame.level.flightConfig?.lethalBounds);
+    this.drawGround(
+      ctx,
+      width,
+      height,
+      groundY,
+      frame.cameraX,
+      frame.zone,
+      frame.beatPulse,
+      isSolarForge,
+      lethalBounds,
+    );
+    if (isFlight && ceilingHeightPx) {
       this.drawFlightCeiling(
         ctx,
         width,
         groundY,
-        frame.level.ceilingHeightPx,
+        ceilingHeightPx,
         frame.cameraX,
         frame.cameraYOffset,
         frame.zone,
         frame.beatPulse,
+        lethalBounds,
       );
     }
 
@@ -113,7 +134,7 @@ export class GameRenderer {
       groundY,
       frame.cameraYOffset,
       frame.time,
-      frame.level.ceilingHeightPx,
+      ceilingHeightPx,
     );
     this.drawObstacles(
       ctx,
@@ -434,11 +455,12 @@ export class GameRenderer {
     zone: ZoneTheme,
     beatPulse: number,
     isSolarForge = false,
+    lethalBounds = false,
   ): void {
     const floorH = h - groundY + 24;
     const floorGrad = ctx.createLinearGradient(0, groundY, 0, h);
     if (isSolarForge) {
-      floorGrad.addColorStop(0, '#220e09');
+      floorGrad.addColorStop(0, lethalBounds ? '#341009' : '#220e09');
       floorGrad.addColorStop(1, '#090302');
     } else {
       floorGrad.addColorStop(0, '#0c1228');
@@ -474,12 +496,36 @@ export class GameRenderer {
       ctx.stroke();
     }
 
-    // Crisp glowing neon ground horizon line
-    ctx.globalAlpha = 1;
-    ctx.shadowColor = zone.accent;
-    ctx.shadowBlur = 12 + beatPulse * 10;
-    ctx.strokeStyle = zone.accent;
-    ctx.lineWidth = 2.5;
+    // Crisp glowing neon ground horizon line (molten crimson-orange hazard teeth when floor is lethal)
+    if (lethalBounds) {
+      const toothW = 22;
+      const toothH = 8;
+      const toothOff = -((cameraX % toothW) + toothW) % toothW;
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = '#2d0905';
+      ctx.strokeStyle = '#ff3b1f';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let tx = toothOff - toothW; tx <= w + toothW; tx += toothW) {
+        ctx.moveTo(tx, groundY);
+        ctx.lineTo(tx + toothW * 0.5, groundY - toothH);
+        ctx.lineTo(tx + toothW, groundY);
+      }
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.shadowColor = '#ff3b1f';
+      ctx.shadowBlur = 14 + beatPulse * 10;
+      ctx.strokeStyle = '#ff4d2e';
+      ctx.lineWidth = 3;
+    } else {
+      ctx.globalAlpha = 1;
+      ctx.shadowColor = zone.accent;
+      ctx.shadowBlur = 12 + beatPulse * 10;
+      ctx.strokeStyle = zone.accent;
+      ctx.lineWidth = 2.5;
+    }
     ctx.beginPath();
     ctx.moveTo(-16, groundY);
     ctx.lineTo(w + 16, groundY);
@@ -496,6 +542,7 @@ export class GameRenderer {
     cameraYOffset: number,
     zone: ZoneTheme,
     beatPulse: number,
+    lethalBounds = false,
   ): void {
     const ceilScreenY = groundY - (ceilingHeightPx - cameraYOffset);
     const beamH = 26;
@@ -504,23 +551,45 @@ export class GameRenderer {
     // Heavy obsidian-copper overhead girder above the flight corridor
     const girderGrad = ctx.createLinearGradient(0, ceilScreenY - beamH, 0, ceilScreenY);
     girderGrad.addColorStop(0, 'rgba(18, 7, 5, 0.92)');
-    girderGrad.addColorStop(1, '#2a110a');
+    girderGrad.addColorStop(1, lethalBounds ? '#341009' : '#2a110a');
     ctx.fillStyle = girderGrad;
     ctx.fillRect(-16, ceilScreenY - beamH, w + 32, beamH);
 
     // Repeating riveted industrial support ribs scrolling with cameraX
     const ribSpan = 88;
     const offset = -((cameraX % ribSpan) + ribSpan) % ribSpan;
-    ctx.fillStyle = 'rgba(255, 159, 28, 0.2)';
+    ctx.fillStyle = lethalBounds ? 'rgba(255, 77, 46, 0.28)' : 'rgba(255, 159, 28, 0.2)';
     for (let x = offset - ribSpan; x <= w + ribSpan; x += ribSpan) {
       ctx.fillRect(x, ceilScreenY - beamH + 4, 14, beamH - 8);
     }
 
-    // Crisp glowing solar-gold ceiling rail line
-    ctx.shadowColor = zone.accent;
-    ctx.shadowBlur = 10 + beatPulse * 8;
-    ctx.strokeStyle = zone.accent;
-    ctx.lineWidth = 2.5;
+    // Downward molten plasma hazard teeth when ceiling is lethal
+    if (lethalBounds) {
+      const toothW = 22;
+      const toothH = 8;
+      const toothOff = -((cameraX % toothW) + toothW) % toothW;
+      ctx.fillStyle = '#2d0905';
+      ctx.strokeStyle = '#ff3b1f';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let tx = toothOff - toothW; tx <= w + toothW; tx += toothW) {
+        ctx.moveTo(tx, ceilScreenY);
+        ctx.lineTo(tx + toothW * 0.5, ceilScreenY + toothH);
+        ctx.lineTo(tx + toothW, ceilScreenY);
+      }
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowColor = '#ff3b1f';
+      ctx.shadowBlur = 14 + beatPulse * 10;
+      ctx.strokeStyle = '#ff4d2e';
+      ctx.lineWidth = 3;
+    } else {
+      ctx.shadowColor = zone.accent;
+      ctx.shadowBlur = 10 + beatPulse * 8;
+      ctx.strokeStyle = zone.accent;
+      ctx.lineWidth = 2.5;
+    }
     ctx.beginPath();
     ctx.moveTo(-16, ceilScreenY);
     ctx.lineTo(w + 16, ceilScreenY);
