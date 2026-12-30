@@ -419,6 +419,7 @@ export class LevelBuilder {
     beat?: number;
     lengthTiles?: number;
     hardLane: 'upper' | 'lower';
+    hardGapTiles?: number;
     checkpointIndex: number;
     zoneName: string;
     ceilingTiles?: number;
@@ -428,6 +429,7 @@ export class LevelBuilder {
       beat = 0,
       lengthTiles = 22,
       hardLane,
+      hardGapTiles = 3.45,
       checkpointIndex,
       zoneName,
       ceilingTiles = 11,
@@ -450,13 +452,12 @@ export class LevelBuilder {
       h: Math.round(divHeightTile * TILE),
     });
 
-    // 2. Interior tight baffle pillars inside the HARD lane ONLY (2.65–2.75 tile precision gaps)
-    const baffleW = Math.round(1.5 * TILE);
+    // 2. Interior short baffle pillars inside the HARD lane ONLY (fun, fair weave!)
+    const baffleW = Math.round(1.15 * TILE);
     const hardMinTile = hardLane === 'upper' ? divTopTile : 0;
     const hardMaxTile = hardLane === 'upper' ? ceilingTiles : divBottomTile;
     const hardHeight = hardMaxTile - hardMinTile; // ~4.75–4.85 tiles
-    const hardGap = 2.65; // tight precision weave!
-    const protrude = Math.max(0.9, hardHeight - hardGap); // ~2.1 tiles protruding inward
+    const protrude = Math.max(0.85, hardHeight - hardGapTiles); // ~1.25–1.55 tiles (short & readable!)
 
     // Three staggered alternating baffles across the hard lane
     const fracPositions = [0.22, 0.52, 0.8];

@@ -36,12 +36,13 @@ function buildLevel3(): LevelDefinition {
 
   b.flightGate(9, 1, 2.25, 3.75, CEILING_TILES);
 
-  // Dual-Route Split 1: Easy = wide lower corridor; Hard = tight upper weave -> CP 1
+  // Dual-Route Split 1 (~22%): Easy = wide lower corridor; Hard = short upper weave -> CP 1
   b.splitRoute({
     bar: 11,
     beat: 0,
     lengthTiles: 24,
     hardLane: 'upper',
+    hardGapTiles: 3.6,
     checkpointIndex: 0,
     zoneName: 'CRYSTAL TUNNELS',
     ceilingTiles: CEILING_TILES,
@@ -61,12 +62,13 @@ function buildLevel3(): LevelDefinition {
 
   b.flightGate(22, 3, 4.75, 3.75, CEILING_TILES);
 
-  // Dual-Route Split 2: Easy = wide upper corridor; Hard = tight lower weave -> CP 2
+  // Dual-Route Split 2 (~48%): Easy = wide upper corridor; Hard = short lower weave -> CP 2
   b.splitRoute({
     bar: 24,
     beat: 2,
     lengthTiles: 24,
     hardLane: 'lower',
+    hardGapTiles: 3.45,
     checkpointIndex: 1,
     zoneName: 'BIFURCATION RIFT',
     ceilingTiles: CEILING_TILES,
@@ -83,12 +85,13 @@ function buildLevel3(): LevelDefinition {
   b.floatingIsland(33, 0, 2.5, 2.5, 2.0);
   b.flightGate(34, 1, 4.0, 3.5, CEILING_TILES);
 
-  // Dual-Route Split 3: Easy = wide lower corridor; Hard = tight upper precision weave -> CP 3
+  // Dual-Route Split 3 (~71%): Easy = wide lower corridor; Hard = upper weave -> CP 3
   b.splitRoute({
     bar: 36,
     beat: 0,
     lengthTiles: 26,
     hardLane: 'upper',
+    hardGapTiles: 3.3,
     checkpointIndex: 2,
     zoneName: 'ABSOLUTE ZERO',
     ceilingTiles: CEILING_TILES,

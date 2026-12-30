@@ -91,7 +91,7 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **Duration:** `90.0` seconds (`51` bars at 136 BPM, `36,000` px at `400` px/s)
 - **Inverted gravity (`gravityDirection: -1`):** Gravity (`1050` px/s²) pulls **upward** toward the ceiling; holding `Space` fires a **top-mounted** cyan-violet plasma booster (`2550` px/s², `-1500` net) to push **downward** (with upward flame & particles). Floor (`y = 0`) and ceiling (`484` px / `11` tiles) are both lethal (`lethalBounds: true`); spawns mid-air at `y = 222` px.
 - **Tight altitude tunnels (`flightTunnel`):** 3 sustained precision tunnels — straight 12-tile tunnel (`2.85` tiles tall), 2-stage stepped cryo conduit (`2.75` tiles tall), and climax 14-tile precision tunnel (`2.6` tiles tall).
-- **Dual-route splits with hard-route checkpoints (`splitRoute`):** 3 risk/reward forks (Bars 11, 24.5, 36) splitting into a wide `EASY ROUTE` (~4.75 tiles, no checkpoint) vs a tight `HARD · CP` weave (3 staggered interior baffles, `2.65`-tile gaps) with a vertically gated checkpoint (`minY`/`maxY`/`spawnY`) right at the hard-lane exit.
+- **Dual-route splits with hard-route checkpoints (`splitRoute`):** 3 risk/reward forks (Bars 11, 24.5, 36) splitting into a wide `EASY ROUTE` (~4.75 tiles, no checkpoint) vs a `HARD · CP` weave (3 short staggered interior baffles leaving `3.6`, `3.45`, and `3.3`-tile gaps) with a vertically gated checkpoint (`minY`/`maxY`/`spawnY`) right at the hard-lane exit.
 
 ## Planned Future Flight Mechanics (Backlog — Do Not Implement Until Asked)
 
