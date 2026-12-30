@@ -168,6 +168,30 @@ export class ParticlePool {
     }
   }
 
+  emitPortalFirework(x: number, y: number, accent: string, secondary: string, intense = false): void {
+    const palette = ['#ffffff', '#00f5a0', accent, secondary, '#ffbe0b'];
+    this.spawn(x, y, 0, 0, intense ? 86 : 52, '#00f5a0', intense ? 0.55 : 0.4, 0, 'ring');
+    if (intense) {
+      this.spawn(x, y, 0, 0, 64, accent, 0.45, 0, 'ring');
+    }
+    const count = intense ? 42 : 14;
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+      const spd = (intense ? 180 : 100) + Math.random() * (intense ? 360 : 210);
+      const col = palette[i % palette.length];
+      this.spawn(
+        x + (Math.random() - 0.5) * 14,
+        y + (Math.random() - 0.5) * 14,
+        Math.cos(angle) * spd,
+        Math.sin(angle) * spd,
+        4 + Math.random() * (intense ? 5 : 3.5),
+        col,
+        (intense ? 0.55 : 0.38) + Math.random() * 0.25,
+        -240,
+      );
+    }
+  }
+
   update(dt: number): void {
     for (const p of this.pool) {
       if (!p.active) continue;

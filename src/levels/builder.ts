@@ -394,6 +394,39 @@ export class LevelBuilder {
     return this;
   }
 
+  /** Large tapered crystalline stalagmite rising from the floor (y = 0) */
+  stalagmite(bar: number, beat: number, heightTiles = 4.6, widthTiles = 2.8): this {
+    this.obstacles.push({
+      id: this.nextId++,
+      type: 'stalagmite',
+      x: this.xAt(bar, beat),
+      y: 0,
+      w: Math.round(widthTiles * TILE),
+      h: Math.round(heightTiles * TILE),
+    });
+    return this;
+  }
+
+  /** Large tapered crystalline stalactite hanging downward from the flight ceiling */
+  stalactite(
+    bar: number,
+    beat: number,
+    dropTiles = 4.6,
+    ceilingTiles = 11,
+    widthTiles = 2.8,
+  ): this {
+    const h = Math.round(dropTiles * TILE);
+    this.obstacles.push({
+      id: this.nextId++,
+      type: 'stalactite',
+      x: this.xAt(bar, beat),
+      y: Math.round(ceilingTiles * TILE) - h,
+      w: Math.round(widthTiles * TILE),
+      h,
+    });
+    return this;
+  }
+
   /**
    * Sustained tight-altitude flight tunnel: thick lower & upper cryo walls forming a
    * long horizontal corridor of gapHeightTiles across lengthTiles.

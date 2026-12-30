@@ -34,6 +34,10 @@ function buildLevel3(): LevelDefinition {
   // Tunnel 1: steady high-mid tight altitude corridor (2.85 tiles tall, 12 tiles long)
   b.flightTunnel(6, 3, 4.5, 2.85, 12, CEILING_TILES);
 
+  // Gap 1 fill: large staggered stalactite + stalagmite pair after Tunnel 1
+  b.stalactite(8, 0, 4.6, CEILING_TILES, 2.8);
+  b.stalagmite(8, 2.4, 4.6, 2.8);
+
   b.flightGate(9, 1, 2.25, 3.75, CEILING_TILES);
 
   // Dual-Route Split 1 (~22%): Easy = wide lower corridor; Hard = short upper weave -> CP 1
@@ -76,8 +80,12 @@ function buildLevel3(): LevelDefinition {
 
   // =========================================================================
   // ZONE 3: BIFURCATION RIFT (Bars 27–39 | 0:48 – 1:09)
-  // Brisk elevation swings, staggered crystal islands, and Split Route 3
+  // Staggered stalactite + stalagmite cavern gap, elevation swings & Split Route 3
   // =========================================================================
+  // Gap 2 fill (leaves ~540 px clean respawn runway after CP 2 at Bar 26.04)
+  b.stalactite(26, 3.2, 4.8, CEILING_TILES, 2.8);
+  b.stalagmite(27, 1.6, 4.8, 2.8);
+
   b.flightGate(28, 0, 2.25, 3.75, CEILING_TILES);
   b.flightGate(29, 1, 4.75, 3.75, CEILING_TILES);
   b.flightGate(30, 2, 2.0, 3.5, CEILING_TILES);
@@ -105,6 +113,10 @@ function buildLevel3(): LevelDefinition {
 
   // Tunnel 3: longest & tightest sustained altitude tunnel (2.6 tiles tall, 14 tiles long)
   b.flightTunnel(41, 1, 3.75, 2.6, 14, CEILING_TILES);
+
+  // Gap 3 fill: large stalagmite + stalactite pair after Tunnel 3
+  b.stalagmite(42, 2.6, 4.9, 2.8);
+  b.stalactite(43, 1.2, 4.9, CEILING_TILES, 2.8);
 
   b.flightGate(44, 0, 2.0, 3.5, CEILING_TILES);
   b.flightGate(45, 1, 5.25, 3.5, CEILING_TILES);

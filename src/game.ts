@@ -46,6 +46,7 @@ const IMPACT_PAUSE_SECONDS = 0.28;
 const REWIND_BASE_SPEED = 2800; // px/sec fast scroll-back speed (~6.7x forward speed)
 const MAX_REWIND_SECONDS = 4.0;
 const CHECKPOINT_HOLD_SECONDS = 1.0;
+const FINISH_ANIM_SECONDS = 1.45;
 
 type RewindPhase = 'none' | 'impact' | 'rewinding' | 'hold';
 
@@ -92,6 +93,13 @@ export class PulseVectorGame {
   private rewindDuration = 0;
   private rewindElapsed = 0;
   private holdTimer = 0;
+
+  // End-of-level Finish Portal spinning warp celebration state
+  private finishTimer = 0;
+  private finishStartX = 0;
+  private finishStartY = 0;
+  private finishFireworkTimer = 0;
+  private finishSupernovaFired = false;
 
   private cameraX = 0;
   private cameraYOffset = 0;
@@ -545,6 +553,9 @@ export class PulseVectorGame {
     this.rewindDuration = 0;
     this.rewindElapsed = 0;
     this.holdTimer = 0;
+    this.finishTimer = 0;
+    this.finishFireworkTimer = 0;
+    this.finishSupernovaFired = false;
     this.player = this.createFreshPlayer(0);
     this.particles.clear();
     this.jumpHeld = false;
@@ -750,10 +761,10 @@ export class PulseVectorGame {
   private completeLevel(): void {
     this.audio.stopMusic();
     this.audio.playVictory();
-    this.screen = 'victory';
     this.jumpHeld = false;
+    this.hideToast();
 
-    // Persist completion & best run to browser localStorage
+    // Persist completion & best run to browser localStorage immediately
     if (!this.save.completedLevels.includes(this.level.id)) {
       this.save.completedLevels.push(this.level.id);
     }
@@ -768,6 +779,91 @@ export class PulseVectorGame {
       this.save.currentLevelId = this.level.id;
     }
     persistSaveData(this.save);
+
+    // Launch celebratory spinning portal-warp animation before showing the Victory modal
+    this.screen = 'finishing';
+    this.finishTimer = 0;
+    this.finishStartX = this.player.x;
+    this.finishStartY = this.player.y;
+    this.finishFireworkTimer = 0;
+    this.finishSupernovaFired = false;
+    this.player.thrusterActive = false;
+    this.player.thrusterPower = 0;
+
+    const portalH = this.level.flightConfig?.ceilingHeightPx
+      ? this.level.flightConfig.ceilingHeightPx - 8
+      : 280;
+    const zone = this.getCurrentZone(this.level.lengthPx);
+    this.particles.emitPortalFirework(
+      this.level.lengthPx,
+      portalH * 0.48,
+      zone.accent,
+      zone.accentSecondary,
+      false,
+    );
+    this.updateHud();
+  }
+
+  private stepFinishAnimation(dt: number): void {
+    this.finishTimer += dt;
+    const t = Math.min(1, this.finishTimer / FINISH_ANIM_SECONDS);
+    const portalH = this.level.flightConfig?.ceilingHeightPx
+      ? this.level.flightConfig.ceilingHeightPx - 8
+      : 280;
+    const centerX = this.level.lengthPx;
+    const centerY = portalH * 0.48 - PLAYER_SIZE * 0.5;
+    const zone = this.getCurrentZone(centerX);
+
+    // Smoothly pull the player into an accelerating spiral orbit around the Finish Portal core
+    const pull = easeInOutQuad(Math.min(1, t / 0.72));
+    const orbitRadius = (1 - pull) * 86 * Math.sin(Math.min(1, t / 0.78) * Math.PI * 0.9);
+    const orbitAngle = t * Math.PI * 5.2;
+    const baseX = this.finishStartX + (centerX - PLAYER_SIZE * 0.5 - this.finishStartX) * pull;
+    const baseY = this.finishStartY + (centerY - this.finishStartY) * pull;
+
+    this.player.x = baseX + Math.cos(orbitAngle) * orbitRadius;
+    this.player.y = Math.max(8, baseY + Math.sin(orbitAngle) * orbitRadius * 0.85);
+    this.player.rotation += dt * (9 + t * 28);
+
+    // Leave a sparkling spiral trail while orbiting
+    this.trailTimer += dt;
+    if (this.trailTimer >= 0.018 && t < 0.76) {
+      this.trailTimer = 0;
+      this.player.trail.push({ x: this.player.x, y: this.player.y, alpha: 1 });
+      if (this.player.trail.length > 18) this.player.trail.shift();
+    }
+
+    // Smoothly centre camera on the Finish Portal so the whole celebration frames cleanly
+    const desiredCamX = centerX - this.renderer.viewportWidth * 0.5;
+    this.cameraX += (desiredCamX - this.cameraX) * Math.min(1, dt * 4.5);
+    this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 6);
+
+    // Periodic celebratory fireworks during the spin + big supernova burst as the cube warps in!
+    this.finishFireworkTimer += dt;
+    if (this.finishFireworkTimer >= 0.2 && t < 0.65) {
+      this.finishFireworkTimer = 0;
+      const fx = centerX + (Math.random() - 0.5) * 140;
+      const fy = portalH * 0.48 + (Math.random() - 0.5) * 140;
+      this.particles.emitPortalFirework(fx, fy, zone.accent, zone.accentSecondary, false);
+    }
+    if (!this.finishSupernovaFired && t >= 0.68) {
+      this.finishSupernovaFired = true;
+      this.shakeTimer = 0.26;
+      this.shakeIntensity = 7;
+      this.particles.emitPortalFirework(centerX, portalH * 0.48, zone.accent, zone.accentSecondary, true);
+    }
+
+    this.audio.updateVisualPulse(dt, this.finishTimer, false);
+
+    if (t >= 1) {
+      this.showVictoryModal();
+    }
+  }
+
+  private showVictoryModal(): void {
+    this.screen = 'victory';
+    this.finishTimer = 0;
+    const next = getNextLevel(this.level.id);
 
     this.hudEl.classList.add('hidden');
     this.hideToast();
@@ -857,6 +953,12 @@ export class PulseVectorGame {
     if (this.screen === 'respawning') {
       this.audio.updateVisualPulse(dt, this.player.x / this.level.speed, false);
       this.stepRewind(dt);
+      return;
+    }
+
+    // Celebratory spinning portal-warp animation at level completion
+    if (this.screen === 'finishing') {
+      this.stepFinishAnimation(dt);
       return;
     }
 
@@ -1185,6 +1287,27 @@ export class PulseVectorGame {
             this.particles.emitShockwave(cx, cy, '#ffbe3b', 42);
           }
         }
+      } else if (obs.type === 'stalagmite' || obs.type === 'stalactite') {
+        // Tapered triangle hitbox so near-misses past the sharp crystal tip feel crisp and fair
+        const pInL = pLeft + 6;
+        const pInR = pRight - 6;
+        const pInB = pBottom + 6;
+        const pInT = pTop - 6;
+        if (pInR > obs.x + 8 && pInL < obs.x + obs.w - 8 && pInT > obs.y + 8 && pInB < obs.y + obs.h - 8) {
+          // Fraction from base (0) to tip (1) at the player edge closest to the wide base
+          const sampleY = obs.type === 'stalagmite' ? Math.max(obs.y, pInB) : Math.min(obs.y + obs.h, pInT);
+          const fracFromBase =
+            obs.type === 'stalagmite'
+              ? (sampleY - obs.y) / obs.h
+              : (obs.y + obs.h - sampleY) / obs.h;
+          const clampedFrac = Math.max(0, Math.min(1, fracFromBase));
+          const halfWidthAtY = Math.max(4, (obs.w * 0.5 - 8) * (1 - clampedFrac * 0.92));
+          const cx = obs.x + obs.w * 0.5;
+          if (pInR > cx - halfWidthAtY && pInL < cx + halfWidthAtY) {
+            this.handleObstacleHit();
+            return true;
+          }
+        }
       } else if (obs.type === 'spike' || obs.type === 'ceiling_spike') {
         // Forgiving inset hitbox inside the visual spike triangle
         const padX = 9;
@@ -1451,6 +1574,7 @@ export class PulseVectorGame {
           ? this.rewindPhase
           : 'none',
       holdRemaining: this.rewindPhase === 'hold' ? Math.max(0, this.holdTimer / CHECKPOINT_HOLD_SECONDS) : 0,
+      finishProgress: this.screen === 'finishing' ? Math.min(1, this.finishTimer / FINISH_ANIM_SECONDS) : 0,
     });
   }
 

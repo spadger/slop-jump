@@ -1,4 +1,4 @@
-export type GameScreen = 'welcome' | 'playing' | 'paused' | 'respawning' | 'victory';
+export type GameScreen = 'welcome' | 'playing' | 'paused' | 'respawning' | 'finishing' | 'victory';
 
 export type LevelMode = 'runner' | 'flight';
 
@@ -6,7 +6,15 @@ export type WorldTheme = 'neon-circuit' | 'solar-forge' | 'cryo-spire';
 
 export type MusicTrackId = 'neon-circuit' | 'solar-forge' | 'cryo-spire';
 
-export type ObstacleType = 'spike' | 'block' | 'pad' | 'orb' | 'saw' | 'ceiling_spike';
+export type ObstacleType =
+  | 'spike'
+  | 'block'
+  | 'pad'
+  | 'orb'
+  | 'saw'
+  | 'ceiling_spike'
+  | 'stalagmite'
+  | 'stalactite';
 
 export interface Obstacle {
   id: number;

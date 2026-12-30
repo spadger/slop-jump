@@ -25,6 +25,8 @@ export interface RenderFrameInput {
   isPlaying: boolean;
   rewindMode: 'none' | 'rewinding' | 'hold';
   holdRemaining: number;
+  /** 0 when inactive; 0..1 during the end-of-level Finish Portal warp celebration */
+  finishProgress: number;
 }
 
 export class GameRenderer {
@@ -167,7 +169,20 @@ export class GameRenderer {
       worldTheme,
     );
 
-    // 5. Particles
+    // 5. Particles (+ celebratory Finish Portal warp vortex rays/rings when finishing!)
+    if (frame.finishProgress > 0) {
+      this.drawPortalCelebration(
+        ctx,
+        frame.level.lengthPx,
+        frame.cameraX,
+        groundY,
+        frame.cameraYOffset,
+        ceilingHeightPx,
+        frame.finishProgress,
+        frame.time,
+        frame.zone,
+      );
+    }
     frame.particles.render(ctx, frame.cameraX, groundY, frame.cameraYOffset);
 
     // 6. Player cube / thruster pod + neon trail (or holographic rewind ghost / ready-hold ring)
@@ -185,6 +200,7 @@ export class GameRenderer {
         worldTheme,
         gravityDirection,
         frame.time,
+        frame.finishProgress,
       );
     }
 
@@ -1080,6 +1096,89 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  private drawPortalCelebration(
+    ctx: CanvasRenderingContext2D,
+    finishX: number,
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    ceilingHeightPx: number | undefined,
+    progress: number,
+    time: number,
+    zone: ZoneTheme,
+  ): void {
+    const sx = finishX - cameraX;
+    const portalH = ceilingHeightPx ? ceilingHeightPx - 8 : 280;
+    const cy = groundY + cameraYOffset - portalH * 0.48;
+    const t = Math.max(0, Math.min(1, progress));
+
+    ctx.save();
+    ctx.translate(sx, cy);
+
+    // 1. Rotating neon starburst light rays accelerating as the cube warps in
+    const rayCount = 12;
+    const spin = time * (2.5 + t * 5.5);
+    const rayLen = (110 + t * 190) * (t > 0.78 ? 1 - (t - 0.78) * 1.8 : 1);
+    if (rayLen > 12) {
+      ctx.save();
+      ctx.rotate(spin);
+      for (let i = 0; i < rayCount; i++) {
+        const angle = (Math.PI * 2 * i) / rayCount;
+        ctx.save();
+        ctx.rotate(angle);
+        const rayGrad = ctx.createLinearGradient(0, 0, rayLen, 0);
+        rayGrad.addColorStop(0, i % 2 === 0 ? 'rgba(0, 245, 160, 0.55)' : 'rgba(255, 255, 255, 0.45)');
+        rayGrad.addColorStop(0.55, i % 3 === 0 ? zone.accent : zone.accentSecondary);
+        rayGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.globalAlpha = 0.42 * (1 - t * 0.35);
+        ctx.fillStyle = rayGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, -3);
+        ctx.lineTo(rayLen, -14);
+        ctx.lineTo(rayLen, 14);
+        ctx.lineTo(0, 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // 2. Swirling concentric portal energy rings
+    for (let rIdx = 0; rIdx < 3; rIdx++) {
+      const phase = (t * 2.4 + rIdx * 0.33) % 1;
+      const radius = 26 + phase * 155;
+      ctx.save();
+      ctx.rotate(-spin * (1.2 + rIdx * 0.4));
+      ctx.strokeStyle = rIdx === 0 ? '#00f5a0' : rIdx === 1 ? zone.accent : '#ffbe0b';
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = Math.max(1.5, 4 * (1 - phase));
+      ctx.globalAlpha = (1 - phase) * 0.8;
+      ctx.setLineDash([18, 12]);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Bright supernova warp bloom right as the cube disappears into the core (~t=0.68..0.95)
+    if (t > 0.62) {
+      const flashPhase = Math.sin(Math.min(1, (t - 0.62) / 0.38) * Math.PI);
+      const flashR = 60 + flashPhase * 210;
+      const flashGrad = ctx.createRadialGradient(0, 0, 6, 0, 0, flashR);
+      flashGrad.addColorStop(0, `rgba(255, 255, 255, ${(flashPhase * 0.85).toFixed(3)})`);
+      flashGrad.addColorStop(0.4, `rgba(0, 245, 160, ${(flashPhase * 0.48).toFixed(3)})`);
+      flashGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = flashGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, flashR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
   private drawObstacles(
     ctx: CanvasRenderingContext2D,
     obstacles: Obstacle[],
@@ -1110,6 +1209,12 @@ export class GameRenderer {
           break;
         case 'ceiling_spike':
           this.drawSpike(ctx, sx, topY, obs.w, obs.h, true, beatPulse, isSolarForge);
+          break;
+        case 'stalagmite':
+          this.drawIceSpire(ctx, sx, topY, obs.w, obs.h, false, zone, beatPulse);
+          break;
+        case 'stalactite':
+          this.drawIceSpire(ctx, sx, topY, obs.w, obs.h, true, zone, beatPulse);
           break;
         case 'block':
           if (isSolarForge) {
@@ -1181,6 +1286,66 @@ export class GameRenderer {
     ctx.closePath();
     ctx.fillStyle = isSolarForge ? 'rgba(255, 159, 28, 0.55)' : 'rgba(255, 75, 145, 0.55)';
     ctx.fill();
+    ctx.restore();
+  }
+
+  private drawIceSpire(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    topY: number,
+    w: number,
+    h: number,
+    hanging: boolean,
+    zone: ZoneTheme,
+    beatPulse: number,
+  ): void {
+    const cx = x + w * 0.5;
+    const baseY = hanging ? topY : topY + h;
+    const tipY = hanging ? topY + h : topY;
+    const dir = hanging ? 1 : -1;
+
+    ctx.save();
+    // Main faceted glacial spire silhouette (broad crystalline base tapering sharply to a point)
+    ctx.beginPath();
+    ctx.moveTo(x + 2, baseY);
+    ctx.lineTo(x + w * 0.16, baseY + dir * h * 0.36);
+    ctx.lineTo(x + w * 0.28, baseY + dir * h * 0.26);
+    ctx.lineTo(cx, tipY);
+    ctx.lineTo(x + w * 0.74, baseY + dir * h * 0.32);
+    ctx.lineTo(x + w * 0.86, baseY + dir * h * 0.44);
+    ctx.lineTo(x + w - 2, baseY);
+    ctx.closePath();
+
+    const bodyGrad = ctx.createLinearGradient(x, baseY, x, tipY);
+    bodyGrad.addColorStop(0, '#0a1c3b');
+    bodyGrad.addColorStop(0.55, '#123764');
+    bodyGrad.addColorStop(1, '#1e5388');
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+
+    // Glowing ice-cyan & violet crystal perimeter
+    ctx.shadowColor = zone.accent;
+    ctx.shadowBlur = 10 + beatPulse * 6;
+    ctx.strokeStyle = zone.accent;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Bright internal faceted crystal ridge from base to tip
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.moveTo(cx, tipY + dir * 4);
+    ctx.lineTo(cx - w * 0.12, baseY + dir * h * 0.42);
+    ctx.lineTo(cx, baseY);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(165, 243, 252, 0.22)';
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, tipY + dir * 6);
+    ctx.lineTo(cx, baseY - dir * 6);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1455,11 +1620,20 @@ export class GameRenderer {
     worldTheme: WorldTheme = 'neon-circuit',
     gravityDirection: 1 | -1 = 1,
     time = 0,
+    finishProgress = 0,
   ): void {
     const isSolarForge = worldTheme === 'solar-forge';
     const isCryoSpire = worldTheme === 'cryo-spire';
     const half = player.size * 0.5;
     const isRewinding = rewindMode === 'rewinding';
+    const isFinishing = finishProgress > 0;
+    // Shrink smoothly into the portal core in the final 35% of the finish warp
+    const finishScale = isFinishing
+      ? finishProgress < 0.65
+        ? 1 + Math.sin(finishProgress * Math.PI * 1.5) * 0.14
+        : Math.max(0.02, 1 - (finishProgress - 0.65) / 0.35)
+      : 1;
+    if (isFinishing && finishScale <= 0.04) return;
 
     // 1. Smooth glowing motion trail (or fast rewind streaks)
     if (isRewinding) {
@@ -1515,8 +1689,8 @@ export class GameRenderer {
     }
 
     // Subtle squash & stretch on landing (runner mode) + vertical flip when gravity is upside down
-    const sx = isFlight ? 1 : 1 + player.squash * 0.16;
-    const sy = isFlight ? (gravityDirection === -1 ? -1 : 1) : 1 - player.squash * 0.16;
+    const sx = (isFlight ? 1 : 1 + player.squash * 0.16) * finishScale;
+    const sy = (isFlight ? (gravityDirection === -1 ? -1 : 1) : 1 - player.squash * 0.16) * finishScale;
     ctx.rotate(player.rotation);
     ctx.scale(sx, sy);
 
