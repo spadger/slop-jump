@@ -47,7 +47,8 @@ export class CyberAudioEngine {
   private muted = false;
   private playing = false;
   private bpm = 128;
-  private currentStep = 0; // 16th-note step index (0..1023)
+  private zoneStartBars: number[] = [0, 9, 19, 29, 39];
+  private currentStep = 0; // 16th-note step index
   private nextStepTime = 0;
   private schedulerId: number | null = null;
   private beatPulseValue = 0;
@@ -160,8 +161,11 @@ export class CyberAudioEngine {
     return this.muted;
   }
 
-  startMusic(bpm: number, startSeconds = 0): void {
+  startMusic(bpm: number, startSeconds = 0, zoneStartBars?: number[]): void {
     this.bpm = bpm;
+    if (zoneStartBars && zoneStartBars.length > 0) {
+      this.zoneStartBars = zoneStartBars;
+    }
     const ctx = this.ensureContext();
     if (!ctx) return;
 
@@ -223,8 +227,12 @@ export class CyberAudioEngine {
     const bar = Math.floor(step / 16);
     const stepInBar = step % 16;
 
-    // Select zone energy & harmony
-    const zoneIndex = bar < 13 ? 0 : bar < 26 ? 1 : bar < 39 ? 2 : bar < 52 ? 3 : 4;
+    // Select zone energy & harmony synced to the level's checkpoint bars
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(4, zoneIndex);
     const prog = zoneIndex === 3 ? PROG_B : PROG_A;
     const chordObj = prog[bar % prog.length];
 

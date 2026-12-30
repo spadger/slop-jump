@@ -3,148 +3,146 @@ import { LevelBuilder } from './builder';
 
 const BPM = 128;
 const SPEED = 420; // px/sec (~9.55 tiles/sec)
-const TOTAL_BARS = 64; // 64 bars at 128 BPM = exactly 120.0 seconds (2:00)
+const TOTAL_BARS = 48; // 48 bars at 128 BPM = exactly 90.0 seconds (1:30)
 const DURATION_SECONDS = (TOTAL_BARS * 4 * 60) / BPM;
-const LENGTH_PX = Math.round(SPEED * DURATION_SECONDS); // 50,400 px
+const LENGTH_PX = Math.round(SPEED * DURATION_SECONDS); // 37,800 px
 
 function buildLevel1(): LevelDefinition {
   const b = new LevelBuilder(BPM, SPEED);
 
   // =========================================================================
-  // 4 CHECKPOINTS — evenly spaced at Bars 13, 26, 39, 52 (~20%, 40%, 61%, 81%)
+  // 4 CHECKPOINTS — evenly spaced at Bars 9, 19, 29, 39 (~19%, 40%, 60%, 81%)
   // Each checkpoint keeps a clean flat respawn buffer before & after.
   // =========================================================================
-  b.checkpoint(0, 13, 'DATA HIGHWAY');
-  b.checkpoint(1, 26, 'CYBER CORE');
-  b.checkpoint(2, 39, 'OVERCLOCK GRID');
-  b.checkpoint(3, 52, 'FIREWALL FINALE');
+  b.checkpoint(0, 9, 'DATA HIGHWAY');
+  b.checkpoint(1, 19, 'CYBER CORE');
+  b.checkpoint(2, 29, 'OVERCLOCK GRID');
+  b.checkpoint(3, 39, 'FIREWALL FINALE');
 
   // =========================================================================
-  // ZONE 1: BOOT SEQUENCE (Bars 0–13 | 0:00 – 0:24)
-  // Crisp beat-synced opener, intro 3-ledge hold-ramp, dense rhythmic hops,
-  // and Zone 1 standalone 3-spike jump (no booster).
+  // ZONE 1: BOOT SEQUENCE (Bars 0–9 | 0:00 – 0:17)
+  // All 12 original Zone 1 obstacles packed tightly with intact sequences.
   // =========================================================================
-  b.spikes(2, 0, 1);
-  b.spikes(2, 2.5, 1);
-  b.spikes(3, 1, 2);
-  b.spikes(3, 3.5, 1);
-  b.spikes(4, 2, 2);
+  b.spikes(1, 0.5, 1);
+  b.spikes(1, 2.3, 1);
+  b.spikes(2, 0.1, 2);
+  b.spikes(2, 2.1, 1);
+  b.spikes(3, 0.0, 2);
 
-  // Bar 5.5: First classic 1-tile hold-to-climb ledge ramp (3 ledges — line up & hold Space!)
-  b.holdRamp(5, 2, 3);
-  // Crisp post-ramp recovery hops into Zone 1 standalone 3-spike (no booster)
-  b.spikes(6, 3.8, 1);
-  b.spikes(7, 2.5, 2);
-  b.spikes(8, 1.5, 1);
-  b.spikes(9, 1, 3); // Zone 1 standalone 3-spike (no booster)
+  // 3-ledge single-tile hold-to-climb ramp (kept as one atomic sequence)
+  b.holdRamp(3, 3.0, 3);
 
-  // Bar 10–11.6: Quick stepping blocks + spike hop into Checkpoint 1 runway
-  b.block(10, 1, 4, 1, 0);
-  b.block(10, 2.4, 4, 1, 1);
-  b.spikes(10, 2.4, 4, 0);
-  b.spikes(11, 3.5, 1);
-  // Bars 12.1–14.0: Safe runway around Checkpoint 1 (Bar 13)
+  // Tight post-ramp recovery hops into Zone 1 standalone 3-spike (no booster)
+  b.spikes(4, 3.8, 1);
+  b.spikes(5, 1.8, 2);
+  b.spikes(5, 3.8, 1);
+  b.spikes(6, 1.8, 3); // Zone 1 standalone 3-spike (no booster)
+
+  // 2-step stepping blocks (kept as one atomic sequence) + spike before CP1
+  b.block(7, 0.4, 4, 1, 0);
+  b.block(7, 1.8, 4, 1, 1);
+  b.spikes(7, 1.8, 4, 0);
+  b.spikes(8, 0.5, 1);
+  // Bars 8.4–9.7: Clean runway around Checkpoint 1 (Bar 9)
 
   // =========================================================================
-  // ZONE 2: DATA HIGHWAY (Bars 13–26 | 0:24 – 0:49)
-  // Skybridge launch, 4-ledge hold-ramp, tight pulse hops, and Zone 2 3-spike.
+  // ZONE 2: DATA HIGHWAY (Bars 9–19 | 0:17 – 0:36)
+  // All 11 original Zone 2 obstacles packed tightly with intact sequences.
   // =========================================================================
-  b.spikes(14, 1, 1);
-  b.spikes(14, 3.2, 2);
-  b.spikes(15, 1.8, 1);
+  b.spikes(9, 3.0, 1);
+  b.spikes(10, 0.8, 2);
+  b.spikes(10, 2.8, 1);
 
-  // Skybridge 1 (helpful pad launch) followed by Zone 2 single Trap Launch Pad
-  b.skybridge(16, 0.5, 6);
-  b.padTrap(17, 3.0);
-  b.spikes(18, 2.2, 1);
+  // Skybridge 1 (atomic pad-launch sequence) followed by single Trap Launch Pad
+  b.skybridge(11, 0.8, 6);
+  b.padTrap(12, 1.2);
+  b.spikes(12, 3.4, 1);
 
-  // Bar 19.2: 4-ledge single-tile hold-to-climb ramp!
-  b.holdRamp(19, 1, 4);
+  // 4-ledge single-tile hold-to-climb ramp (atomic sequence)
+  b.holdRamp(13, 2.6, 4);
 
-  // Bar 21.5: Pair of 2 adjacent trap launch pads (clear both in one jump!) + block hop
-  b.padTrapPair(21, 2.0);
-  b.block(22, 2.6, 4, 1, 0);
-  b.spikes(23, 2.2, 1);
+  // Pair of 2 adjacent trap launch pads + stepping block + spike
+  b.padTrapPair(15, 0.8);
+  b.block(15, 3.6, 4, 1, 0);
+  b.spikes(16, 2.4, 1);
 
   // Zone 2 standalone 3-spike jump (no booster) before CP2
-  b.spikes(24, 2.0, 3);
-  // Bars 25.2–27.0: Safe runway around Checkpoint 2 (Bar 26)
+  b.spikes(17, 1.0, 3);
+  // Bars 17.8–19.7: Clean runway around Checkpoint 2 (Bar 19)
 
   // =========================================================================
-  // ZONE 3: CYBER CORE (Bars 26–39 | 0:49 – 1:13)
-  // Saws, orb gap, 3-pad timed trap sequence, 4-ledge hold-ramp, Zone 3 3-spike.
+  // ZONE 3: CYBER CORE (Bars 19–29 | 0:36 – 0:54)
+  // All 10 original Zone 3 obstacles packed tightly with intact sequences.
   // =========================================================================
-  b.spikes(27, 1, 2);
-  b.saw(27, 3.5, 0);
-  b.spikes(28, 2, 2);
-  b.saw(29, 0.5, 0);
+  b.spikes(19, 3.0, 2);
+  b.saw(20, 1.0, 0);
+  b.spikes(20, 3.0, 2);
+  b.saw(21, 1.0, 0);
 
-  // Mid-Air Jump Orb gap
-  b.orbGap(29, 3);
+  // Mid-Air Jump Orb gap (atomic sequence)
+  b.orbGap(21, 3.0);
 
-  // Zone 3: 3-pad timed Trap Launch Pad sequence (cannot be held through — time each hop!)
-  b.padTrapSequence(31, 1.8, 3, 340);
+  // 3-pad timed Trap Launch Pad sequence (atomic sequence — cannot be held through!)
+  b.padTrapSequence(23, 0.6, 3, 340);
 
-  // Bar 33.6: 4-ledge single-tile hold-to-climb ramp!
-  b.holdRamp(33, 2.2, 4);
+  // 4-ledge single-tile hold-to-climb ramp (atomic sequence)
+  b.holdRamp(24, 3.0, 4);
 
-  // Brisk saw & spike sequence into Zone 3 standalone 3-spike jump (no booster) before CP3
-  b.spikes(35, 2.6, 2);
-  b.saw(36, 1.2, 0);
-  b.spikes(37, 2.0, 3); // Zone 3 standalone 3-spike (no booster)
-  // Bars 38.2–40.0: Safe runway around Checkpoint 3 (Bar 39)
+  // Brisk saw & spike sequence into Zone 3 standalone 3-spike jump (no booster)
+  b.spikes(26, 1.0, 2);
+  b.saw(26, 3.2, 0);
+  b.spikes(27, 1.8, 3); // Zone 3 standalone 3-spike (no booster)
+  // Bars 28.1–29.6: Clean runway around Checkpoint 3 (Bar 29)
 
   // =========================================================================
-  // ZONE 4: OVERCLOCK GRID (Bars 39–52 | 1:13 – 1:38)
-  // High-density syncopation, 5-ledge hold-ramp, 4-pad timed trap sequence,
-  // standalone 3-spike, and orb combo.
+  // ZONE 4: OVERCLOCK GRID (Bars 29–39 | 0:54 – 1:13)
+  // All 10 original Zone 4 obstacles packed tightly with intact sequences.
   // =========================================================================
-  b.spikes(40, 1, 2);
-  b.spikes(40, 3.2, 1);
-  b.saw(41, 1.5, 0);
+  b.spikes(29, 2.6, 2);
+  b.spikes(30, 0.4, 1);
+  b.saw(30, 2.2, 0);
 
-  // Bar 42.2: Dramatic 5-ledge hold-to-climb ramp! (line up & hold Space all the way up!)
-  b.holdRamp(42, 1, 5);
+  // Dramatic 5-ledge hold-to-climb ramp (atomic sequence)
+  b.holdRamp(31, 1.2, 5);
 
-  // Zone 4: 4-pad timed Trap Launch Pad sequence (4 pads — must time every jump!)
-  b.padTrapSequence(44, 1.0, 4, 340);
+  // 4-pad timed Trap Launch Pad sequence (atomic sequence — time every jump!)
+  b.padTrapSequence(33, 0.2, 4, 340);
 
   // Zone 4 standalone 3-spike jump (no booster) + saw into Orb Gap
-  b.spikes(46, 1.6, 3); // Zone 4 standalone 3-spike (no booster)
-  b.saw(47, 1.2, 0);
+  b.spikes(34, 3.8, 3); // Zone 4 standalone 3-spike (no booster)
+  b.saw(35, 2.2, 0);
 
-  // Orb gap combo right into elevated stepping blocks before CP4
-  b.orbGap(48, 0);
-  b.spikes(49, 3.2, 2);
-  b.block(50, 1.2, 4, 1, 0);
-  b.block(50, 2.6, 4, 1, 1);
-  b.spikes(50, 2.6, 4, 0);
-  // Bars 51.4–53.0: Safe runway around Checkpoint 4 (Bar 52)
+  // Orb gap (atomic sequence) + double spike + 2-step stepping blocks (atomic sequence)
+  b.orbGap(36, 0.2);
+  b.spikes(37, 1.8, 2);
+  b.block(37, 3.4, 4, 1, 0);
+  b.block(38, 0.8, 4, 1, 1);
+  b.spikes(38, 0.8, 4, 0);
+  // Bars 38.6–39.7: Clean runway around Checkpoint 4 (Bar 39)
 
   // =========================================================================
-  // ZONE 5: FIREWALL FINALE (Bars 52–64 | 1:38 – 2:00)
-  // Dense saws/spikes, 4-ledge ramp, 2-pad trap pair, orb gap, 3-pad timed
-  // trap sequence, Zone 5 standalone 3-spike, and final pad flourish!
+  // ZONE 5: FIREWALL FINALE (Bars 39–48 | 1:13 – 1:30)
+  // All 9 original Zone 5 obstacles packed tightly with intact sequences.
   // =========================================================================
-  b.spikes(53, 1, 2);
-  b.saw(53, 3.2, 0);
-  b.spikes(54, 1.5, 2);
+  b.spikes(39, 3.0, 2);
+  b.saw(40, 1.0, 0);
+  b.spikes(40, 2.8, 2);
 
-  // Bar 55.0: High-adrenaline 4-ledge hold-to-climb ramp!
-  b.holdRamp(55, 0.2, 4);
+  // 4-ledge hold-to-climb ramp (atomic sequence)
+  b.holdRamp(41, 1.8, 4);
 
-  // Pair of 2 adjacent trap pads right after landing, leading into Orb Gap
-  b.padTrapPair(56, 3.0);
-  b.orbGap(57, 2.8);
+  // Pair of 2 adjacent trap pads + Orb Gap (both atomic sequences)
+  b.padTrapPair(42, 3.8);
+  b.orbGap(43, 2.2);
 
-  // Zone 5: 3-pad timed Trap Launch Pad sequence into final standalone 3-spike
-  b.padTrapSequence(59, 1.5, 3, 330);
-  b.spikes(60, 3.8, 3); // Zone 5 standalone 3-spike (no booster)
+  // 3-pad timed Trap Launch Pad sequence (atomic) into final standalone 3-spike
+  b.padTrapSequence(44, 3.6, 3, 330);
+  b.spikes(46, 1.4, 3); // Zone 5 standalone 3-spike (no booster)
 
   // Final heroic jump pad flourish right before the Finish Portal
-  b.pad(61, 3.2, 0);
-  b.spikes(61, 3.2, 4, 0, 1.3);
-  // Bars 62.6–64: Clean victory glide straight into the glowing Finish Portal!
+  b.pad(46, 3.8, 0);
+  b.spikes(46, 3.8, 4, 0, 1.3);
+  // Bars 47.4–48.0: Clean victory glide into the Finish Portal at 1:30!
 
   const { obstacles, checkpoints } = b.build();
 

@@ -1,0 +1,80 @@
+# AGENTS.md
+
+Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a TypeScript + HTML5 Canvas + Web Audio Geometry Dash-style cyber rhythm runner.
+
+**Maintenance rule:** Keep this file up to date whenever physics constants, gameplay rules, level mechanics, build commands, or file structure change.
+
+## Commands
+
+- Install dependencies: `npm install`
+- Local dev server (HMR on `http://127.0.0.1:5173`): `npm run dev`
+- Type-check only: `npm run typecheck` (`tsc --noEmit`)
+- Production build (`dist/`): `npm run build`
+- Preview built bundle (`http://127.0.0.1:4173`): `npm run preview`
+
+## Project Layout
+
+- `index.html` — Single-canvas shell, top HUD progress bar, welcome screen, pause modal, and level-complete screen.
+- `src/base.css` & `src/style.css` — Base reset and cyber-neon design tokens (`Cabinet Grotesk` display + `Satoshi` UI via Fontshare, 4 px spacing scale, fluid `clamp()` type scale).
+- `src/types.ts` — Core TypeScript types (`LevelDefinition`, `Obstacle`, `Checkpoint`, `ZoneTheme`, `PlayerState`, `SaveData`).
+- `src/game.ts` — Fixed-timestep (`1/120` s) physics engine, collision resolution, 4-checkpoint & 4-lives state machine, HUD/screen bindings, and deterministic test hooks.
+- `src/renderer.ts` — HiDPI 2D Canvas renderer (parallax skyline, beat-reactive synthwave floor grid, obstacles, checkpoints, finish portal, cube trail, compact FPS overlay).
+- `src/audio.ts` — Procedural Web Audio API 128 BPM cyber-synth sequencer + SFX engine. Musical sections align to the active level's `zoneStartBars`.
+- `src/particles.ts` — Object-pooled particle system (340 slots, zero GC churn in hot loop).
+- `src/storage.ts` — Browser `localStorage` persistence (`pulse_vector_progress_v1`) wrapped in `try/catch` with an automatic in-memory fallback.
+- `src/levels/builder.ts` — Beat-based `LevelBuilder` DSL and composite obstacle primitives.
+- `src/levels/level1.ts` — Level 1 (`01 // NEON CIRCUIT`, 48 bars / 90.0 s at 128 BPM).
+- `src/levels/index.ts` — Multi-level registry (`LEVELS`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
+- `public/assets/` — Splash art (`title-hero.png`, `victory-hero.png`).
+
+## Gameplay Rules (Preserve Unless Explicitly Changed)
+
+1. **Multi-level architecture:** Levels register in `LEVELS` (`src/levels/index.ts`). Currently ships with Level 1; adding a new `LevelDefinition` automatically wires it into level select, unlock gating, and saves.
+2. **4 checkpoints per level:** Evenly placed across the run (Level 1: Bars 9, 19, 29, 39 out of 48). Each checkpoint keeps clean flat approach and respawn runway.
+3. **4 lives per level:**
+   - Hitting an obstacle decrements `lives` by 1.
+   - If `lives > 0`, the player rewinds to the last passed checkpoint (or `x = 0` before Checkpoint 1) and music re-syncs to that position.
+   - If `lives === 0`, the run resets to `x = 0`, all checkpoints clear, and all **4 lives** are restored.
+4. **Welcome screen & controls:**
+   - Shows audio mute toggle and lets the player choose any completed level plus the current unlocked level.
+   - Jump: `Space`, `ArrowUp`, `W`, Left-Click, or Touch (holding auto-jumps on landing).
+   - Mute / unmute anywhere: `M` key or HUD / welcome / pause mute button.
+   - Pause: `Esc` or `P`. Fullscreen toggle: `F`.
+5. **Top progress bar:** Displays percentage, elapsed / total time, and 4 checkpoint diamond markers that light up when passed.
+6. **Progress persistence:** Completing a level saves `completedLevels`, `currentLevelId`, `bestProgress`, `bestLivesLeft`, and `muted` to `localStorage`.
+
+## Physics & Level-Design Invariants
+
+World coordinate system: origin `(0, 0)` at level start on the ground top surface; `+x` right, `+y` upward above ground (in px).
+
+- `FIXED_DT = 1 / 120` s, `TILE = 44` px, `PLAYER_SIZE = 40` px.
+- `SPEED = 420` px/s (`beatPx = 196.875` px, `barPx = 787.5` px at 128 BPM).
+- `GRAVITY = 2850` px/s², `JUMP_VY = 820` px/s, `PAD_VY = 1080` px/s, `ORB_VY = 840` px/s.
+- Standard flat jump: apex `118` px (`2.68` tiles), flight distance `241.7` px (`245.2` px per step while holding `Space` continuously).
+- Pad launch: apex `204.6` px (`4.65` tiles), flat span `318` px.
+
+Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—never compress or alter their internal spacing when re-timing a level:
+
+- **`holdRamp(bar, beat, steps)`**: Single-tile (`44` px) ledges rising `+44` px every `220` px (`5` tiles). Matches the exact hold-`Space` auto-jump trajectory (`82` px / `195` ms initial alignment window). Requires ~`216` px of clean ground before Step 0 and ~`320` px landing clearance after the final ledge.
+- **`skybridge(bar, beat, widthTiles)`**: Pad launch onto a `tileY = 3` platform offset `+0.85` beats (exact parabolic landing).
+- **`orbGap(bar, beat)`**: 4-tile launch block, floor spikes, floating orb at `+1.5` beats / `tileY = 2.5`, 5-tile landing block at `+2.5` beats / `tileY = 1`.
+- **`padTrap(bar, beat)`** & **`padTrapPair(bar, beat)`**: Ground launch pad(s) directly under downward `ceiling_spike`s at `tileY = 4` (`176–220` px) anchored to a `tileY = 5` ceiling block. Touching a pad launches the player into the spikes; a normal jump (`player top <= 158` px) clears underneath safely.
+- **`padTrapSequence(bar, beat, count, spacingPx)`**: 2–4 spaced trap pads under a continuous spiked ceiling. Use `330–340` px (or `380–410` px) spacing—never `350–370` px—so holding `Space` continuously has **0 surviving offsets** and each jump must be timed individually.
+- **Standalone 3-spike jumps (Level 1 rule):** Exactly **one** ground-level 3-spike group per section (5 total) with no booster in front (`~146` ms flat jump window).
+
+## Level 1 Current Summary
+
+- **File:** `src/levels/level1.ts` (`01 // NEON CIRCUIT`)
+- **Duration:** `90.0` seconds (`48` bars at 128 BPM, `37,800` px)
+- **Checkpoints:** Bars `9`, `19`, `29`, `39` (19%, 40%, 60%, 81%)
+- **Inventory:** 302 obstacle entities total — including 5 standalone unassisted 3-spike jumps (1 per section), 5 hold-to-climb ramps (3-, 4-, 4-, 5-, and 4-ledge), 1 single trap pad, 2 double-pad trap pairs, and 3 timed multi-pad trap sequences (3-, 4-, and 3-pad).
+
+## Testing & Verification
+
+- The game exposes deterministic hooks on `window`:
+  - `window.render_game_to_text()` — returns a concise JSON snapshot of screen, player state, lives, checkpoints, progress, mute state, save data, and visible obstacles.
+  - `window.advanceTime(ms)` — steps fixed-timestep `1/120` s simulation and renders synchronously.
+- After any level or physics change:
+  1. Run `npm run build` (`tsc --noEmit && vite build`) to verify strict TypeScript compilation.
+  2. Verify every modified jump, hold-ramp alignment window, trap-pad sequence (0 hold-`Space` survivors), and a full start-to-finish clear at 120 Hz.
+  3. Update `AGENTS.md` if any invariant, rule, duration, or file path changed.

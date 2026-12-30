@@ -500,7 +500,12 @@ export class PulseVectorGame {
 
     this.setupHudForLevel();
     this.updateHud();
-    this.audio.startMusic(this.level.bpm, 0);
+    this.audio.startMusic(this.level.bpm, 0, this.getZoneStartBars());
+  }
+
+  private getZoneStartBars(): number[] {
+    const barPx = ((this.level.speed * 60) / this.level.bpm) * 4;
+    return this.level.zones.map((z) => Math.round(z.startX / barPx));
   }
 
   private setupHudForLevel(): void {
@@ -571,7 +576,7 @@ export class PulseVectorGame {
     this.pauseScreenEl.classList.add('hidden');
     this.screen = this.player.alive ? 'playing' : 'respawning';
     if (this.player.alive) {
-      this.audio.startMusic(this.level.bpm, this.player.x / this.level.speed);
+      this.audio.startMusic(this.level.bpm, this.player.x / this.level.speed, this.getZoneStartBars());
     }
   }
 
@@ -1011,7 +1016,7 @@ export class PulseVectorGame {
     const zone = this.getCurrentZone(spawnX);
     this.particles.emitRespawnBeam(spawnX + PLAYER_SIZE * 0.5, 0, zone.accent);
     this.updateHud();
-    this.audio.startMusic(this.level.bpm, spawnX / this.level.speed);
+    this.audio.startMusic(this.level.bpm, spawnX / this.level.speed, this.getZoneStartBars());
   }
 
   // ==================== RENDER & MAIN LOOP ====================
