@@ -15,6 +15,8 @@ export interface RenderFrameInput {
   fps: number;
   frameTimeMs: number;
   isPlaying: boolean;
+  rewindMode: 'none' | 'rewinding' | 'hold';
+  holdRemaining: number;
 }
 
 export class GameRenderer {
@@ -81,12 +83,26 @@ export class GameRenderer {
     // 5. Particles
     frame.particles.render(ctx, frame.cameraX, groundY, frame.cameraYOffset);
 
-    // 6. Player cube + neon trail
-    if (frame.player.alive) {
-      this.drawPlayer(ctx, frame.player, frame.cameraX, groundY, frame.cameraYOffset, frame.zone);
+    // 6. Player cube + neon trail (or holographic rewind ghost / ready-hold ring)
+    if (frame.player.alive || frame.rewindMode === 'rewinding') {
+      this.drawPlayer(
+        ctx,
+        frame.player,
+        frame.cameraX,
+        groundY,
+        frame.cameraYOffset,
+        frame.zone,
+        frame.rewindMode,
+        frame.holdRemaining,
+      );
     }
 
     ctx.restore();
+
+    // 6b. Subtle cyber-VCR rewind scanline tint during fast scroll-back
+    if (frame.rewindMode === 'rewinding') {
+      this.drawRewindOverlay(ctx, width, height, frame.time);
+    }
 
     // 7. Compact bottom-left debug performance overlay (always crisp, unaffected by camera shake)
     this.drawDebugOverlay(ctx, height, frame.fps, frame.frameTimeMs);
@@ -638,11 +654,25 @@ export class GameRenderer {
     groundY: number,
     cameraYOffset: number,
     zone: ZoneTheme,
+    rewindMode: 'none' | 'rewinding' | 'hold',
+    holdRemaining: number,
   ): void {
     const half = player.size * 0.5;
+    const isRewinding = rewindMode === 'rewinding';
 
-    // 1. Smooth glowing motion trail
-    if (player.trail.length > 1) {
+    // 1. Smooth glowing motion trail (or fast rewind streaks)
+    if (isRewinding) {
+      const cx = player.x - cameraX + half;
+      const cy = groundY - (player.y - cameraYOffset) - half;
+      ctx.save();
+      for (let i = 1; i <= 6; i++) {
+        ctx.globalAlpha = (1 - i / 7) * 0.32;
+        ctx.fillStyle = i % 2 === 0 ? '#ff2d78' : '#00f0ff';
+        const sz = player.size * (1 - i * 0.08);
+        ctx.fillRect(cx + i * 18 - sz * 0.5, cy - sz * 0.5, sz, sz);
+      }
+      ctx.restore();
+    } else if (player.trail.length > 1) {
       ctx.save();
       for (let i = 0; i < player.trail.length; i++) {
         const pt = player.trail[i];
@@ -661,8 +691,27 @@ export class GameRenderer {
     const cx = player.x - cameraX + half;
     const cy = groundY - (player.y - cameraYOffset) - half;
 
+    // Shrinking ready ring while holding 1 second at checkpoint
+    if (rewindMode === 'hold' && holdRemaining > 0) {
+      ctx.save();
+      const progress = Math.max(0, Math.min(1, holdRemaining));
+      const ringRadius = half + 10 + progress * 26;
+      ctx.strokeStyle = '#00f5a0';
+      ctx.shadowColor = '#00f5a0';
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringRadius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - progress));
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.translate(cx, cy);
+    if (isRewinding) {
+      ctx.globalAlpha = 0.78;
+    }
 
     // Subtle squash & stretch on landing
     const sx = 1 + player.squash * 0.16;
@@ -671,11 +720,11 @@ export class GameRenderer {
     ctx.rotate(player.rotation);
 
     // Outer neon cube frame
-    ctx.shadowColor = '#00f0ff';
-    ctx.shadowBlur = 16;
+    ctx.shadowColor = isRewinding ? '#ff2d78' : '#00f0ff';
+    ctx.shadowBlur = isRewinding ? 20 : 16;
     const cubeGrad = ctx.createLinearGradient(-half, -half, half, half);
-    cubeGrad.addColorStop(0, '#00f0ff');
-    cubeGrad.addColorStop(1, '#2563eb');
+    cubeGrad.addColorStop(0, isRewinding ? '#ff2d78' : '#00f0ff');
+    cubeGrad.addColorStop(1, isRewinding ? '#00f0ff' : '#2563eb');
     ctx.fillStyle = cubeGrad;
     ctx.beginPath();
     ctx.roundRect(-half, -half, player.size, player.size, 6);
@@ -689,7 +738,7 @@ export class GameRenderer {
     ctx.fill();
 
     // Glowing geometric visor eyes + core emblem (gives the cube personality!)
-    ctx.fillStyle = '#00f5a0';
+    ctx.fillStyle = isRewinding ? '#ff2d78' : '#00f5a0';
     ctx.fillRect(-half + 9, -half + 11, 8, 8);
     ctx.fillRect(half - 17, -half + 11, 8, 8);
     ctx.fillStyle = '#00f0ff';
@@ -702,6 +751,39 @@ export class GameRenderer {
       ctx.strokeRect(-half - 2, -half - 2, player.size + 4, player.size + 4);
     }
 
+    ctx.restore();
+  }
+
+  private drawRewindOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, time: number): void {
+    ctx.save();
+    // Subtle magenta/cyan rewind tint + animated horizontal scanlines
+    ctx.fillStyle = 'rgba(255, 45, 120, 0.05)';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = 'rgba(0, 240, 255, 0.07)';
+    const offset = Math.floor((time * 240) % 12);
+    for (let y = offset; y < h; y += 12) {
+      ctx.fillRect(0, y, w, 2);
+    }
+
+    // Crisp << REWIND cyber badge in bottom-right corner
+    const badgeW = 128;
+    const badgeH = 28;
+    const bx = w - badgeW - 14;
+    const by = h - badgeH - 12;
+    ctx.fillStyle = 'rgba(10, 12, 28, 0.84)';
+    ctx.strokeStyle = '#ff2d78';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, badgeW, badgeH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 13px "Cabinet Grotesk", Satoshi, sans-serif';
+    ctx.fillStyle = '#ff6b9e';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('« REWINDING', bx + badgeW * 0.5, by + badgeH * 0.5 + 0.5);
     ctx.restore();
   }
 

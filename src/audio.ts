@@ -53,6 +53,16 @@ export class CyberAudioEngine {
   private schedulerId: number | null = null;
   private beatPulseValue = 0;
 
+  // Backwards rewind synth sequencer state
+  private rewinding = false;
+  private rewindSchedulerId: number | null = null;
+  private rewindStep = 0;
+  private rewindTargetStep = 0;
+  private rewindNextTime = 0;
+  private rewindStepInterval = 0.045;
+  private rewindWhirOsc: OscillatorNode | null = null;
+  private rewindWhirGain: GainNode | null = null;
+
   private muteListeners: Array<(muted: boolean) => void> = [];
 
   constructor(initialMuted = false) {
@@ -162,6 +172,7 @@ export class CyberAudioEngine {
   }
 
   startMusic(bpm: number, startSeconds = 0, zoneStartBars?: number[]): void {
+    this.stopRewindMusic();
     this.bpm = bpm;
     if (zoneStartBars && zoneStartBars.length > 0) {
       this.zoneStartBars = zoneStartBars;
@@ -196,6 +207,176 @@ export class CyberAudioEngine {
       window.clearInterval(this.schedulerId);
       this.schedulerId = null;
     }
+    this.stopRewindMusic();
+  }
+
+  /**
+   * Plays a fast backwards-tape cyber synth scrub from startSeconds down to targetSeconds
+   * over rewindDurationSeconds using reverse-envelope swells on the actual song notes.
+   */
+  startRewindMusic(startSeconds: number, targetSeconds: number, rewindDurationSeconds: number): void {
+    this.stopMusic();
+    const ctx = this.ensureContext();
+    if (!ctx || !this.musicBus) return;
+
+    const normalStepDur = 60 / this.bpm / 4;
+    const startStep = Math.max(0, Math.floor(startSeconds / normalStepDur));
+    const endStep = Math.max(0, Math.floor(targetSeconds / normalStepDur));
+    const totalSteps = Math.max(4, startStep - endStep);
+
+    // Pick a crisp, readable backwards scrub note rate (~28–55ms per reverse note)
+    const desiredNotes = Math.max(6, Math.min(totalSteps, Math.round(rewindDurationSeconds / 0.045)));
+    this.rewindStep = startStep;
+    this.rewindTargetStep = endStep;
+    this.rewindStepInterval = Math.max(0.032, Math.min(0.075, rewindDurationSeconds / desiredNotes));
+    this.rewindNextTime = ctx.currentTime + 0.015;
+    this.rewinding = true;
+
+    // Subtle high-tech tape-motor whir under the backwards synth notes
+    try {
+      const whirOsc = ctx.createOscillator();
+      const whirFilter = ctx.createBiquadFilter();
+      const whirGain = ctx.createGain();
+      whirOsc.type = 'sawtooth';
+      whirOsc.frequency.setValueAtTime(160, ctx.currentTime);
+      whirOsc.frequency.exponentialRampToValueAtTime(420, ctx.currentTime + Math.min(0.35, rewindDurationSeconds * 0.4));
+      whirFilter.type = 'bandpass';
+      whirFilter.frequency.value = 950;
+      whirFilter.Q.value = 2.4;
+      whirGain.gain.setValueAtTime(0.001, ctx.currentTime);
+      whirGain.gain.linearRampToValueAtTime(0.06, ctx.currentTime + 0.08);
+      whirOsc.connect(whirFilter);
+      whirFilter.connect(whirGain);
+      whirGain.connect(this.musicBus);
+      whirOsc.start(ctx.currentTime);
+      this.rewindWhirOsc = whirOsc;
+      this.rewindWhirGain = whirGain;
+    } catch {
+      // Ignore optional whir failure
+    }
+
+    const stepStride = Math.max(1, Math.round(totalSteps / desiredNotes));
+    this.rewindSchedulerId = window.setInterval(() => this.scheduleRewindLoop(stepStride), 20);
+    this.scheduleRewindLoop(stepStride);
+  }
+
+  stopRewindMusic(): void {
+    this.rewinding = false;
+    if (this.rewindSchedulerId !== null) {
+      window.clearInterval(this.rewindSchedulerId);
+      this.rewindSchedulerId = null;
+    }
+    if (this.rewindWhirOsc && this.rewindWhirGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      try {
+        this.rewindWhirGain.gain.cancelScheduledValues(now);
+        this.rewindWhirGain.gain.setTargetAtTime(0.0001, now, 0.02);
+        this.rewindWhirOsc.stop(now + 0.08);
+      } catch {
+        // Already stopped
+      }
+    }
+    this.rewindWhirOsc = null;
+    this.rewindWhirGain = null;
+  }
+
+  private scheduleRewindLoop(stepStride: number): void {
+    if (!this.rewinding || !this.ctx || this.ctx.state !== 'running') return;
+    const lookahead = 0.09;
+    while (this.rewindNextTime < this.ctx.currentTime + lookahead && this.rewindStep >= this.rewindTargetStep) {
+      this.triggerReverseStep(this.rewindStep, this.rewindNextTime, this.rewindStepInterval);
+      this.rewindNextTime += this.rewindStepInterval;
+      this.rewindStep -= stepStride;
+    }
+  }
+
+  private triggerReverseStep(step: number, time: number, dur: number): void {
+    if (!this.ctx || !this.musicBus) return;
+    const bar = Math.max(0, Math.floor(step / 16));
+    const stepInBar = ((step % 16) + 16) % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(4, zoneIndex);
+    const prog = zoneIndex === 3 ? PROG_B : PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // Pick actual song note (lead if present, otherwise arp) pitched slightly up for fast-rewind tape feel
+    const arpIdx = ARP_ORDER[stepInBar];
+    const leadPattern =
+      zoneIndex === 1
+        ? LEAD_ZONE_2
+        : zoneIndex === 2
+          ? LEAD_ZONE_3
+          : zoneIndex === 3
+            ? LEAD_ZONE_4
+            : zoneIndex === 4
+              ? LEAD_ZONE_5
+              : null;
+    const midi = (leadPattern && leadPattern[stepInBar] !== null ? leadPattern[stepInBar]! : chordObj.chord[arpIdx] + 12) + 3;
+
+    // Reverse-tape envelope: swell exponentially UP to peak, then sharp cutoff!
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    const baseFreq = midiToFreq(midi);
+    osc.frequency.setValueAtTime(baseFreq * 0.94, time);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.06, time + dur * 0.9);
+
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1400, time);
+    filter.frequency.exponentialRampToValueAtTime(3400, time + dur * 0.9);
+    filter.Q.value = 1.6;
+
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.exponentialRampToValueAtTime(0.17, time + dur * 0.85);
+    gain.gain.linearRampToValueAtTime(0.001, time + dur);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicBus);
+    osc.start(time);
+    osc.stop(time + dur + 0.01);
+
+    // Reverse bass suction pulse on every 4th step
+    if (stepInBar % 4 === 0) {
+      const bass = this.ctx.createOscillator();
+      const bGain = this.ctx.createGain();
+      bass.type = 'triangle';
+      const bf = midiToFreq(chordObj.root + 12);
+      bass.frequency.setValueAtTime(bf * 0.75, time);
+      bass.frequency.exponentialRampToValueAtTime(bf * 1.15, time + dur * 1.4);
+      bGain.gain.setValueAtTime(0.001, time);
+      bGain.gain.exponentialRampToValueAtTime(0.22, time + dur * 1.25);
+      bGain.gain.linearRampToValueAtTime(0.001, time + dur * 1.45);
+      bass.connect(bGain);
+      bGain.connect(this.musicBus);
+      bass.start(time);
+      bass.stop(time + dur * 1.5);
+    }
+  }
+
+  playRewindReady(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const now = ctx.currentTime;
+    const notes = [76, 81];
+    notes.forEach((n, idx) => {
+      const t = now + idx * 0.07;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(midiToFreq(n), t);
+      gain.gain.setValueAtTime(0.16, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain);
+      gain.connect(this.sfxBus!);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    });
   }
 
   updateVisualPulse(dt: number, songSeconds: number, isRunning: boolean): void {

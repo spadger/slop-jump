@@ -31,10 +31,10 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 
 1. **Multi-level architecture:** Levels register in `LEVELS` (`src/levels/index.ts`). Currently ships with Level 1; adding a new `LevelDefinition` automatically wires it into level select, unlock gating, and saves.
 2. **4 checkpoints per level:** Evenly placed across the run (Level 1: Bars 9, 19, 29, 39 out of 48). Each checkpoint keeps clean flat approach and respawn runway.
-3. **4 lives per level:**
-   - Hitting an obstacle decrements `lives` by 1.
-   - If `lives > 0`, the player rewinds to the last passed checkpoint (or `x = 0` before Checkpoint 1) and music re-syncs to that position.
-   - If `lives === 0`, the run resets to `x = 0`, all checkpoints clear, and all **4 lives** are restored.
+3. **4 lives per level & animated checkpoint rewind:**
+   - Hitting an obstacle decrements `lives` by 1 and triggers a 3-phase respawn sequence (`impact` 0.28 s → `rewinding` → `hold` 1.0 s):
+     - **Fast scroll-back (`rewinding`):** Smoothly scrolls the cube and camera directly back to the destination (`last passed checkpoint` if `lives > 0`, or `x = 0` if `lives === 0`) without recording journey history, at ~2,800 px/s capped strictly at **4.0 seconds max**, with backwards cyber-synth scrub audio (`audio.startRewindMusic`) and live progress-bar scrubbing. On a 0-lives full reset, passed checkpoints visibly deactivate as the cube scrolls back past them.
+     - **Checkpoint hold (`hold`):** Once the sprite reaches the destination checkpoint (or start), backwards audio stops, all 4 lives restore if it was a 0-lives reset, and the player pauses stationary for **1.0 second** with a shrinking ready ring before resuming forward motion and synced music.
 4. **Welcome screen & controls:**
    - Shows audio mute toggle and lets the player choose any completed level plus the current unlocked level.
    - Jump: `Space`, `ArrowUp`, `W`, Left-Click, or Touch (holding auto-jumps on landing).

@@ -28,6 +28,16 @@ const PLAYER_SIZE = 40;
 const COYOTE_TIME = 0.065;
 const JUMP_BUFFER_TIME = 0.095;
 const ROTATION_SPEED = (Math.PI / 2) / 0.285; // ~180 deg per full flat jump
+const IMPACT_PAUSE_SECONDS = 0.28;
+const REWIND_BASE_SPEED = 2800; // px/sec fast scroll-back speed (~6.7x forward speed)
+const MAX_REWIND_SECONDS = 4.0;
+const CHECKPOINT_HOLD_SECONDS = 1.0;
+
+type RewindPhase = 'none' | 'impact' | 'rewinding' | 'hold';
+
+function easeInOutQuad(t: number): number {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
 
 const SVG_SOUND_ON =
   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
@@ -59,6 +69,15 @@ export class PulseVectorGame {
   private activeCheckpointIndex = -1;
   private respawnTimer = 0;
   private pendingFullReset = false;
+
+  // Fast scroll-back rewind state (no journey history recorded — direct smooth scroll)
+  private rewindPhase: RewindPhase = 'none';
+  private rewindStartX = 0;
+  private rewindStartY = 0;
+  private rewindTargetX = 0;
+  private rewindDuration = 0;
+  private rewindElapsed = 0;
+  private holdTimer = 0;
 
   private cameraX = 0;
   private cameraYOffset = 0;
@@ -480,6 +499,10 @@ export class PulseVectorGame {
     this.activeCheckpointIndex = -1;
     this.pendingFullReset = false;
     this.respawnTimer = 0;
+    this.rewindPhase = 'none';
+    this.rewindDuration = 0;
+    this.rewindElapsed = 0;
+    this.holdTimer = 0;
     this.player = this.createFreshPlayer(0);
     this.particles.clear();
     this.jumpHeld = false;
@@ -574,16 +597,28 @@ export class PulseVectorGame {
   private resumeGame(): void {
     if (this.screen !== 'paused') return;
     this.pauseScreenEl.classList.add('hidden');
-    this.screen = this.player.alive ? 'playing' : 'respawning';
-    if (this.player.alive) {
-      this.audio.startMusic(this.level.bpm, this.player.x / this.level.speed, this.getZoneStartBars());
+    if (this.rewindPhase !== 'none') {
+      this.screen = 'respawning';
+      if (this.rewindPhase === 'rewinding') {
+        const remaining = Math.max(0.08, this.rewindDuration - this.rewindElapsed);
+        this.audio.startRewindMusic(
+          this.player.x / this.level.speed,
+          this.rewindTargetX / this.level.speed,
+          remaining,
+        );
+      }
+      return;
     }
+    this.screen = 'playing';
+    this.audio.startMusic(this.level.bpm, this.player.x / this.level.speed, this.getZoneStartBars());
   }
 
   private returnToWelcome(): void {
     this.audio.stopMusic();
     this.recordBestProgress();
     this.screen = 'welcome';
+    this.rewindPhase = 'none';
+    this.holdTimer = 0;
     this.jumpHeld = false;
     this.hudEl.classList.add('hidden');
     this.pauseScreenEl.classList.add('hidden');
@@ -699,13 +734,10 @@ export class PulseVectorGame {
 
     this.particles.update(dt);
 
-    // Respawning countdown state
+    // Respawning flow: brief impact shatter -> fast scroll-back rewind (max 4s) -> 1s checkpoint hold -> resume
     if (this.screen === 'respawning') {
       this.audio.updateVisualPulse(dt, this.player.x / this.level.speed, false);
-      this.respawnTimer -= dt;
-      if (this.respawnTimer <= 0) {
-        this.finishRespawn();
-      }
+      this.stepRewind(dt);
       return;
     }
 
@@ -945,10 +977,23 @@ export class PulseVectorGame {
     this.audio.stopMusic();
 
     this.screen = 'respawning';
+    this.rewindPhase = 'impact';
+    this.respawnTimer = IMPACT_PAUSE_SECONDS;
+    this.rewindStartX = p.x;
+    this.rewindStartY = p.y;
+    this.rewindElapsed = 0;
+    this.holdTimer = 0;
 
     if (this.lives > 0) {
       this.pendingFullReset = false;
-      this.respawnTimer = 0.62;
+      this.rewindTargetX =
+        this.activeCheckpointIndex >= 0
+          ? this.level.checkpoints[this.activeCheckpointIndex].x
+          : 0;
+      const dist = Math.max(0, this.rewindStartX - this.rewindTargetX);
+      this.rewindDuration =
+        dist < 40 ? 0.15 : Math.min(MAX_REWIND_SECONDS, Math.max(0.4, dist / REWIND_BASE_SPEED));
+
       this.audio.playHit();
       const lifeWord = this.lives === 1 ? 'life' : 'lives';
       if (this.activeCheckpointIndex >= 0) {
@@ -956,35 +1001,95 @@ export class PulseVectorGame {
           `REWINDING TO CHECKPOINT ${this.activeCheckpointIndex + 1}`,
           `${this.lives} ${lifeWord} remaining`,
           'danger',
-          1.4,
+          this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
         );
       } else {
         this.showToast(
-          'OBSTACLE HIT — RETRYING',
+          'REWINDING TO START',
           `${this.lives} ${lifeWord} remaining`,
           'danger',
-          1.4,
+          this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
         );
       }
     } else {
-      // Ran out of lives: full reset back to start of level with all 4 lives restored!
+      // Ran out of lives: scroll all the way back to start of level (max 4s), then restore all 4 lives
       this.pendingFullReset = true;
-      this.respawnTimer = 0.95;
+      this.rewindTargetX = 0;
+      const dist = Math.max(0, this.rewindStartX);
+      this.rewindDuration =
+        dist < 40 ? 0.2 : Math.min(MAX_REWIND_SECONDS, Math.max(0.5, dist / REWIND_BASE_SPEED));
+
       this.audio.playFullReset();
       this.showToast(
-        'OUT OF LIVES — RESET TO START',
+        'OUT OF LIVES — REWINDING TO START',
         `Restoring all ${this.level.maxLives} lives`,
         'danger',
-        2.1,
+        this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
       );
     }
   }
 
-  private finishRespawn(): void {
-    let spawnX = 0;
+  private stepRewind(dt: number): void {
+    if (this.rewindPhase === 'impact') {
+      this.respawnTimer -= dt;
+      if (this.respawnTimer <= 0) {
+        this.rewindPhase = 'rewinding';
+        this.rewindElapsed = 0;
+        this.player.trail = [];
+        this.audio.startRewindMusic(
+          this.rewindStartX / this.level.speed,
+          this.rewindTargetX / this.level.speed,
+          this.rewindDuration,
+        );
+      }
+      return;
+    }
+
+    if (this.rewindPhase === 'rewinding') {
+      this.rewindElapsed = Math.min(this.rewindDuration, this.rewindElapsed + dt);
+      const rawT = this.rewindDuration > 0 ? this.rewindElapsed / this.rewindDuration : 1;
+      const easedT = easeInOutQuad(rawT);
+
+      this.player.x = this.rewindStartX + (this.rewindTargetX - this.rewindStartX) * easedT;
+      this.player.y = this.rewindStartY * Math.max(0, 1 - rawT * 2.4);
+      this.player.rotation -= ROTATION_SPEED * 2.6 * dt;
+
+      this.cameraX = this.player.x - this.getPlayerLeadOffset();
+      this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 10);
+
+      // During a 0-lives full reset, visibly deactivate checkpoints as we scroll back past them
+      if (this.pendingFullReset) {
+        for (const cp of this.level.checkpoints) {
+          if (cp.activated && this.player.x < cp.x) {
+            cp.activated = false;
+          }
+        }
+      }
+
+      this.updateHud();
+
+      if (rawT >= 1) {
+        this.arriveAtRewindTarget();
+      }
+      return;
+    }
+
+    if (this.rewindPhase === 'hold') {
+      if (this.player.respawnFlash > 0) {
+        this.player.respawnFlash = Math.max(0, this.player.respawnFlash - dt * 1.6);
+      }
+      this.holdTimer -= dt;
+      if (this.holdTimer <= 0) {
+        this.resumeAfterHold();
+      }
+    }
+  }
+
+  private arriveAtRewindTarget(): void {
+    this.audio.stopRewindMusic();
+    this.audio.playRewindReady();
 
     if (this.pendingFullReset) {
-      // Reset to start of level with all 4 lives restored and fresh checkpoints
       this.lives = this.level.maxLives;
       this.activeCheckpointIndex = -1;
       for (const cp of this.level.checkpoints) {
@@ -995,28 +1100,41 @@ export class PulseVectorGame {
       }
       this.pendingFullReset = false;
       this.renderLifePips();
-      spawnX = 0;
+      this.showToast('START — READY', `All ${this.level.maxLives} lives restored`, 'checkpoint', CHECKPOINT_HOLD_SECONDS);
     } else {
-      // Return to last passed checkpoint (or 0 if none passed yet)
-      spawnX =
-        this.activeCheckpointIndex >= 0
-          ? this.level.checkpoints[this.activeCheckpointIndex].x
-          : 0;
       for (const obs of this.level.obstacles) {
-        if (obs.x >= spawnX - 40) obs.triggered = false;
+        if (obs.x >= this.rewindTargetX - 40) obs.triggered = false;
       }
+      const label =
+        this.activeCheckpointIndex >= 0
+          ? `CHECKPOINT ${this.activeCheckpointIndex + 1} — READY`
+          : 'START — READY';
+      const lifeWord = this.lives === 1 ? 'life' : 'lives';
+      this.showToast(label, `${this.lives} ${lifeWord} remaining`, 'info', CHECKPOINT_HOLD_SECONDS);
     }
 
-    this.player = this.createFreshPlayer(spawnX);
+    this.player = this.createFreshPlayer(this.rewindTargetX);
     this.player.respawnFlash = 1;
-    this.cameraX = spawnX - this.getPlayerLeadOffset();
+    this.cameraX = this.rewindTargetX - this.getPlayerLeadOffset();
     this.cameraYOffset = 0;
-    this.screen = 'playing';
 
-    const zone = this.getCurrentZone(spawnX);
-    this.particles.emitRespawnBeam(spawnX + PLAYER_SIZE * 0.5, 0, zone.accent);
+    const zone = this.getCurrentZone(this.rewindTargetX);
+    this.particles.emitRespawnBeam(this.rewindTargetX + PLAYER_SIZE * 0.5, 0, zone.accent);
     this.updateHud();
-    this.audio.startMusic(this.level.bpm, spawnX / this.level.speed, this.getZoneStartBars());
+
+    // Pause 1.0 second at the destination checkpoint before resuming forward motion
+    this.rewindPhase = 'hold';
+    this.holdTimer = CHECKPOINT_HOLD_SECONDS;
+  }
+
+  private resumeAfterHold(): void {
+    this.rewindPhase = 'none';
+    this.holdTimer = 0;
+    this.player.jumpBufferTimer = 0;
+    this.jumpJustPressed = false;
+    this.screen = 'playing';
+    this.hideToast();
+    this.audio.startMusic(this.level.bpm, this.player.x / this.level.speed, this.getZoneStartBars());
   }
 
   // ==================== RENDER & MAIN LOOP ====================
@@ -1042,6 +1160,11 @@ export class PulseVectorGame {
       fps: this.fps,
       frameTimeMs: this.frameTimeMs,
       isPlaying: this.screen === 'playing',
+      rewindMode:
+        this.screen === 'respawning' && (this.rewindPhase === 'rewinding' || this.rewindPhase === 'hold')
+          ? this.rewindPhase
+          : 'none',
+      holdRemaining: this.rewindPhase === 'hold' ? Math.max(0, this.holdTimer / CHECKPOINT_HOLD_SECONDS) : 0,
     });
   }
 
@@ -1119,6 +1242,12 @@ export class PulseVectorGame {
         lives: this.lives,
         maxLives: this.level.maxLives,
         activeCheckpointIndex: this.activeCheckpointIndex,
+        rewind: {
+          phase: this.rewindPhase,
+          targetX: Math.round(this.rewindTargetX),
+          durationSec: Number(this.rewindDuration.toFixed(2)),
+          holdRemainingSec: Number(Math.max(0, this.holdTimer).toFixed(2)),
+        },
         checkpoints: this.level.checkpoints.map((c) => ({
           index: c.index,
           x: c.x,
