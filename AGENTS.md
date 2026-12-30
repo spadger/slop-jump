@@ -102,6 +102,7 @@ Remember these mechanics for later Flappy-Bird-style flight levels:
 4. Sections where the camera rotates (e.g. rocking 45 degrees back and forth).
 5. Collectibles on each level (collect 3 to earn an extra life).
 6. Sections where the booster is unavailable, requiring the player to gain enough altitude beforehand to glide through.
+7. Earning a free checkpoint after clearing a hard section.
 
 ## Testing & Verification
 
