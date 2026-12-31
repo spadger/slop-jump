@@ -185,6 +185,14 @@ function buildLevel5(): LevelDefinition {
     lengthPx: LENGTH_PX,
     maxLives: DEFAULT_MAX_LIVES,
     checkpoints,
+    fuelRequired: 3,
+    fuelCells: [
+      { id: 1, x: 3760, y: 330, collected: false },
+      { id: 2, x: 8160, y: 148, collected: false },
+      { id: 3, x: 12520, y: 342, collected: false },
+      { id: 4, x: 16800, y: 154, collected: false },
+      { id: 5, x: 20880, y: 334, collected: false },
+    ],
     zones,
     obstacles: built.obstacles,
   };

@@ -174,6 +174,14 @@ function buildLevel4(): LevelDefinition {
     lengthPx: LENGTH_PX,
     maxLives: DEFAULT_MAX_LIVES,
     checkpoints: built.checkpoints, // CP 1 (Hard Split 1), CP 2 (Midpoint), CP 3 (Hard Split 2)
+    fuelRequired: 3,
+    fuelCells: [
+      { id: 1, x: 5673, y: 338, collected: false },
+      { id: 2, x: 12055, y: 148, collected: false },
+      { id: 3, x: 18437, y: 344, collected: false },
+      { id: 4, x: 25259, y: 154, collected: false },
+      { id: 5, x: 30846, y: 332, collected: false },
+    ],
     zones,
     obstacles: built.obstacles,
   };

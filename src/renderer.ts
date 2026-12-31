@@ -102,6 +102,7 @@ export class GameRenderer {
     const isVoidPrism = worldTheme === 'void-prism';
     const isFluxCorridor = worldTheme === 'flux-corridor';
     const isTriad = worldTheme === 'triad-overdrive';
+    const isOrbMatrix = worldTheme === 'orb-matrix';
     const activeModeSeg = (() => {
       const segs = frame.level.modeSegments;
       if (!segs || segs.length === 0) return null;
@@ -132,11 +133,13 @@ export class GameRenderer {
       this.drawVoidPrismSky(ctx, width, height, groundY, frame, gravityDirection);
     } else if (isFluxCorridor || (isTriad && isFlight)) {
       this.drawFluxCorridorSky(ctx, width, height, groundY, frame, gravityDirection);
+    } else if (isOrbMatrix) {
+      this.drawStarCoronaSky(ctx, width, height, groundY, frame);
     } else {
       this.drawSky(ctx, width, height, groundY, frame);
     }
 
-    // 2. Parallax skyline / forge megastructures / glacial spires / floating prism monoliths / flux coils
+    // 2. Parallax skyline / forge megastructures / glacial spires / floating prism monoliths / flux coils / Dyson star-ring
     if (isSolarForge) {
       this.drawSolarForgeSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else if (isCryoSpire) {
@@ -145,6 +148,8 @@ export class GameRenderer {
       this.drawVoidPrismSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else if (isFluxCorridor || (isTriad && isFlight)) {
       this.drawFluxCorridorSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
+    } else if (isOrbMatrix) {
+      this.drawStarCoronaSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else {
       this.drawParallaxSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
     }
@@ -212,6 +217,11 @@ export class GameRenderer {
     if (frame.level.routeMarkers && frame.level.routeMarkers.length > 0) {
       this.drawRouteMarkers(ctx, frame.level.routeMarkers, frame.cameraX, groundY, frame.cameraYOffset, frame.time);
     }
+    const fuelCells = frame.level.fuelCells;
+    const fuelReq = frame.level.fuelRequired ?? 0;
+    const fuelCollected = fuelCells ? fuelCells.filter((c) => c.collected).length : 0;
+    const portalLocked = fuelReq > 0 && fuelCollected < fuelReq;
+
     this.drawCheckpoints(ctx, frame.level.checkpoints, frame.cameraX, groundY, frame.cameraYOffset, frame.time);
     this.drawFinishPortal(
       ctx,
@@ -223,6 +233,9 @@ export class GameRenderer {
       ceilingHeightPx,
       frame.finishProgress,
       frame.zone,
+      portalLocked,
+      fuelCollected,
+      fuelReq,
     );
     this.drawObstacles(
       ctx,
@@ -236,6 +249,9 @@ export class GameRenderer {
       worldTheme,
       ceilingHeightPx,
     );
+    if (fuelCells && fuelCells.length > 0) {
+      this.drawFuelCells(ctx, fuelCells, frame.cameraX, groundY, frame.cameraYOffset, frame.time, frame.beatPulse);
+    }
 
     // 5. Particles (+ dramatic 3-act Finish Portal warp spectacle when finishing!)
     if (frame.finishProgress > 0) {
@@ -492,6 +508,191 @@ export class GameRenderer {
       ctx.fillStyle = (baseIdx + i) % 2 === 0 ? zone.accent : zone.accentSecondary;
       ctx.fillRect(sx + sw * 0.5 - 2, groundY - sh + 18, 4, Math.max(18, sh - 34));
       ctx.fillRect(sx + 6, groundY - sh + 6, sw - 12, 2);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Level 9 (`09 // ORB MATRIX`) Star-Corona Sky:
+   * Continues directly from the blazing golden-crimson star finale at the end of Level 8 (`08 // STELLAR PULL`).
+   * Features a pitch-black upper space rim melting into solar corona glow, a colossal blazing star
+   * photosphere looming above the horizon with rotating coronal flares, and rising golden solar embers.
+   */
+  private drawStarCoronaSky(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    groundY: number,
+    frame: RenderFrameInput,
+  ): void {
+    const grad = ctx.createLinearGradient(0, 0, 0, groundY);
+    grad.addColorStop(0, '#040208');
+    grad.addColorStop(0.28, frame.zone.skyTop);
+    grad.addColorStop(1, frame.zone.skyBottom);
+    ctx.fillStyle = grad;
+    ctx.fillRect(-16, -16, w + 32, h + 32);
+
+    // Deep-space starfield gleaming along the upper sky rim (echoing Level 8's space ascent)
+    const starParallax = frame.cameraX * 0.03;
+    ctx.save();
+    for (let i = 0; i < 65; i++) {
+      const sx = (((i * 223.7 - starParallax) % (w + 40)) + (w + 40)) % (w + 40) - 20;
+      const sy = ((i * 89.3) % Math.max(90, groundY * 0.56)) + 8;
+      const twinkle = 0.4 + 0.6 * Math.sin(frame.time * (2.4 + (i % 4) * 0.8) + i);
+      ctx.globalAlpha = twinkle * (1 - sy / (groundY * 0.72)) * 0.85;
+      ctx.fillStyle = i % 5 === 0 ? '#ffd166' : i % 7 === 0 ? '#a5f3fc' : '#ffffff';
+      ctx.fillRect(sx, sy, i % 4 === 0 ? 2 : 1.3, i % 4 === 0 ? 2 : 1.3);
+    }
+    ctx.restore();
+
+    // Colossal blazing target star from the end of Level 8 looming right behind the horizon!
+    const starCx = w * 0.54;
+    const starCy = groundY - Math.min(w, h) * 0.14;
+    const starR = Math.min(w, h) * (0.31 + frame.beatPulse * 0.018);
+
+    ctx.save();
+    // Vast radial solar corona bloom illuminating the whole horizon
+    const halo = ctx.createRadialGradient(starCx, starCy, starR * 0.3, starCx, starCy, starR * 2.9);
+    halo.addColorStop(0, 'rgba(255, 248, 210, 0.72)');
+    halo.addColorStop(0.28, 'rgba(255, 178, 48, 0.38)');
+    halo.addColorStop(0.62, 'rgba(255, 76, 36, 0.16)');
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, w, groundY + 12);
+
+    // Slowly rotating solar prominence & coronal flare rays
+    ctx.save();
+    ctx.translate(starCx, starCy);
+    ctx.rotate(frame.time * 0.09);
+    for (let r = 0; r < 16; r++) {
+      const a = (Math.PI * 2 * r) / 16;
+      const rayLen = starR * (1.7 + 0.4 * Math.sin(frame.time * 2.2 + r * 1.3));
+      ctx.save();
+      ctx.rotate(a);
+      const rGrad = ctx.createLinearGradient(0, 0, rayLen, 0);
+      rGrad.addColorStop(0, 'rgba(255, 232, 160, 0.24)');
+      rGrad.addColorStop(1, 'rgba(255, 92, 30, 0)');
+      ctx.fillStyle = rGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, -starR * 0.09);
+      ctx.lineTo(rayLen, 0);
+      ctx.lineTo(0, starR * 0.09);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Glowing photosphere disc + orbital Dyson containment ring
+    const discGrad = ctx.createRadialGradient(
+      starCx - starR * 0.15,
+      starCy - starR * 0.2,
+      starR * 0.08,
+      starCx,
+      starCy,
+      starR,
+    );
+    discGrad.addColorStop(0, 'rgba(255, 255, 238, 0.92)');
+    discGrad.addColorStop(0.45, 'rgba(255, 214, 102, 0.72)');
+    discGrad.addColorStop(0.8, 'rgba(255, 118, 34, 0.42)');
+    discGrad.addColorStop(1, 'rgba(255, 56, 40, 0.08)');
+    ctx.fillStyle = discGrad;
+    ctx.beginPath();
+    ctx.arc(starCx, starCy, starR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tilted luminous Dyson collector ring orbiting the star
+    ctx.save();
+    ctx.translate(starCx, starCy);
+    ctx.rotate(-0.18);
+    ctx.strokeStyle = 'rgba(255, 214, 102, 0.34)';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([18, 12]);
+    ctx.lineDashOffset = -frame.time * 32;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, starR * 1.48, starR * 0.36, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Rising golden solar embers & corona sparks drifting upward
+    const emberParallax = frame.cameraX * 0.06;
+    for (let i = 0; i < 38; i++) {
+      const ex = (((i * 211.7 - emberParallax) % (w + 40)) + (w + 40)) % (w + 40) - 20;
+      const lift = (frame.time * (18 + (i % 5) * 6) + i * 73.1) % (groundY * 0.85);
+      const ey = groundY - lift - 6;
+      const glow = 0.4 + 0.6 * Math.sin(frame.time * 4.5 + i * 1.7);
+      ctx.globalAlpha = glow * 0.65;
+      ctx.fillStyle = i % 3 === 0 ? '#fff5cc' : i % 2 === 0 ? '#ffd166' : '#ff6b35';
+      const sz = i % 4 === 0 ? 2.4 : 1.5;
+      ctx.fillRect(ex, ey, sz, sz);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Level 9 (`09 // ORB MATRIX`) Star-Corona Dyson Megastructure Skyline:
+   * Silhouetted obsidian solar-collector arches & glowing golden energy pylons framing the blazing star.
+   */
+  private drawStarCoronaSkyline(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    groundY: number,
+    cameraX: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+    time: number,
+  ): void {
+    // Far curved solar-collector ribs silhouetted against the blazing star photosphere
+    const farSpan = 340;
+    const farOffset = -((cameraX * 0.07) % farSpan);
+    ctx.fillStyle = 'rgba(20, 6, 8, 0.72)';
+    ctx.strokeStyle = zone.gridColor;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(farOffset - farSpan, groundY);
+    for (let x = farOffset - farSpan; x <= w + farSpan * 2; x += farSpan) {
+      ctx.lineTo(x + 42, groundY - 82);
+      ctx.lineTo(x + 96, groundY - 148);
+      ctx.lineTo(x + 150, groundY - 148);
+      ctx.lineTo(x + 196, groundY - 76);
+      ctx.lineTo(x + 258, groundY - 118);
+      ctx.lineTo(x + 298, groundY - 64);
+      ctx.lineTo(x + farSpan, groundY);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.save();
+    ctx.globalAlpha = 0.24 + beatPulse * 0.1;
+    ctx.stroke();
+    ctx.restore();
+
+    // Mid-ground dark obsidian Dyson energy pylons with pulsing golden-orange conduit cores
+    const pylonSpan = 164;
+    const midOffset = -((cameraX * 0.16) % pylonSpan);
+    const baseIdx = Math.floor((cameraX * 0.16) / pylonSpan);
+    for (let i = -1; i <= Math.ceil(w / pylonSpan) + 2; i++) {
+      const sx = midOffset + i * pylonSpan;
+      const hash = Math.abs(Math.sin((baseIdx + i) * 17.419) * 43758.5453) % 1;
+      const pw = 44 + Math.floor(hash * 38);
+      const ph = 64 + Math.floor(((hash * 7.3) % 1) * 136);
+
+      ctx.fillStyle = 'rgba(18, 5, 8, 0.88)';
+      ctx.fillRect(sx, groundY - ph, pw, ph);
+      // Angled collector crown
+      ctx.beginPath();
+      ctx.moveTo(sx + 4, groundY - ph);
+      ctx.lineTo(sx + pw * 0.5, groundY - ph - 16);
+      ctx.lineTo(sx + pw - 4, groundY - ph);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glowing golden solar conduit strip pulsing to the music
+      ctx.save();
+      ctx.globalAlpha = 0.28 + beatPulse * 0.24 + 0.08 * Math.sin(time * 3.4 + i);
+      ctx.fillStyle = (baseIdx + i) % 2 === 0 ? zone.accent : zone.accentSecondary;
+      ctx.fillRect(sx + pw * 0.5 - 2, groundY - ph + 14, 4, Math.max(16, ph - 28));
+      ctx.fillRect(sx + 5, groundY - ph + 4, pw - 10, 2);
       ctx.restore();
     }
   }
@@ -1781,6 +1982,88 @@ export class GameRenderer {
     }
   }
 
+  private drawFuelCells(
+    ctx: CanvasRenderingContext2D,
+    cells: NonNullable<LevelDefinition['fuelCells']>,
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    time: number,
+    beatPulse: number,
+  ): void {
+    const viewLeft = cameraX - 80;
+    const viewRight = cameraX + this.width + 80;
+
+    for (const cell of cells) {
+      if (cell.collected || cell.x < viewLeft || cell.x > viewRight) continue;
+      const sx = cell.x - cameraX;
+      const bob = Math.sin(time * 4.4 + cell.id * 1.7) * 6;
+      const sy = groundY - (cell.y - cameraYOffset) + bob;
+
+      ctx.save();
+      ctx.translate(sx, sy);
+
+      // Soft emerald-gold radial beacon halo
+      const haloR = 34 + beatPulse * 8;
+      const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, haloR);
+      halo.addColorStop(0, 'rgba(0, 245, 160, 0.55)');
+      halo.addColorStop(0.55, 'rgba(255, 209, 102, 0.2)');
+      halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating neon outer containment ring
+      ctx.save();
+      ctx.rotate(time * 2.4 + cell.id);
+      ctx.strokeStyle = '#00f5a0';
+      ctx.shadowColor = '#00f5a0';
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([10, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Sleek hexagonal/cylindrical plasma fuel canister body
+      ctx.fillStyle = '#082026';
+      ctx.strokeStyle = '#ffd166';
+      ctx.shadowColor = '#ffd166';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-11, -15, 22, 30, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Top & bottom metallic battery caps
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(-6, -18, 12, 3.5);
+      ctx.fillRect(-6, 14.5, 12, 3.5);
+
+      // 3 glowing internal emerald energy bars
+      ctx.fillStyle = '#00f5a0';
+      ctx.shadowColor = '#00f5a0';
+      ctx.shadowBlur = 8;
+      ctx.fillRect(-7, -10, 14, 5);
+      ctx.fillRect(-7, -2.5, 14, 5);
+      ctx.fillRect(-7, 5, 14, 5);
+
+      // Crisp floating FUEL tag above canister
+      ctx.shadowBlur = 0;
+      ctx.font = '800 9px Satoshi, sans-serif';
+      ctx.fillStyle = '#d8ffef';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('FUEL', 0, -24);
+
+      ctx.restore();
+    }
+  }
+
   private drawFinishPortal(
     ctx: CanvasRenderingContext2D,
     finishX: number,
@@ -1791,6 +2074,9 @@ export class GameRenderer {
     ceilingHeightPx?: number,
     finishProgress = 0,
     zone?: ZoneTheme,
+    portalLocked = false,
+    fuelCollected = 0,
+    fuelRequired = 0,
   ): void {
     const sx = finishX - cameraX;
     if (sx < -260 || sx > this.width + 260) return;
@@ -1798,6 +2084,7 @@ export class GameRenderer {
     const portalH = ceilingHeightPx ? ceilingHeightPx - 8 : 280;
     const cy = baseY - portalH * 0.48;
     const boost = finishProgress > 0 ? 1 + Math.sin(Math.min(1, finishProgress * 1.4) * Math.PI) * 0.85 : 1;
+    const mainCol = portalLocked ? '#ff5c38' : '#00f5a0';
 
     ctx.save();
 
@@ -1805,7 +2092,14 @@ export class GameRenderer {
     const beamW = 54 * boost;
     const beamGrad = ctx.createLinearGradient(sx - beamW, cy, sx + beamW, cy);
     beamGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    beamGrad.addColorStop(0.5, finishProgress > 0 ? 'rgba(0, 245, 160, 0.42)' : 'rgba(0, 245, 160, 0.16)');
+    beamGrad.addColorStop(
+      0.5,
+      portalLocked
+        ? 'rgba(255, 92, 56, 0.22)'
+        : finishProgress > 0
+          ? 'rgba(0, 245, 160, 0.42)'
+          : 'rgba(0, 245, 160, 0.16)',
+    );
     beamGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = beamGrad;
     ctx.fillRect(sx - beamW, 0, beamW * 2, this.height);
@@ -1813,8 +2107,8 @@ export class GameRenderer {
     // Wide swirling radial portal aura
     const auraR = 135 * boost;
     const grad = ctx.createRadialGradient(sx, cy, 10, sx, cy, auraR);
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
-    grad.addColorStop(0.28, 'rgba(0, 245, 160, 0.58)');
+    grad.addColorStop(0, portalLocked ? 'rgba(255, 180, 140, 0.3)' : 'rgba(255, 255, 255, 0.42)');
+    grad.addColorStop(0.28, portalLocked ? 'rgba(255, 92, 56, 0.48)' : 'rgba(0, 245, 160, 0.58)');
     grad.addColorStop(0.6, zone ? `${zone.accent}33` : 'rgba(0, 240, 255, 0.24)');
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
@@ -1829,7 +2123,7 @@ export class GameRenderer {
       ctx.save();
       const rx = (38 + ring * 14) * (finishProgress > 0 ? 1 + finishProgress * 0.45 : 1);
       const ry = portalH * (0.5 + ring * 0.04);
-      ctx.strokeStyle = ring === 0 ? '#00f5a0' : (zone?.accent ?? '#00f0ff');
+      ctx.strokeStyle = ring === 0 ? mainCol : portalLocked ? '#ffb703' : (zone?.accent ?? '#00f0ff');
       ctx.shadowColor = ctx.strokeStyle;
       ctx.shadowBlur = 16;
       ctx.lineWidth = ring === 0 ? 2.6 : 1.8;
@@ -1845,13 +2139,33 @@ export class GameRenderer {
 
     // Tall neon stargate outer ellipse
     const outerRx = (28 + Math.sin(time * 6) * 3.5) * (finishProgress > 0 ? 1 + Math.sin(finishProgress * Math.PI) * 0.55 : 1);
-    ctx.strokeStyle = '#00f5a0';
+    ctx.strokeStyle = mainCol;
     ctx.lineWidth = 5;
-    ctx.shadowColor = '#00f5a0';
+    ctx.shadowColor = mainCol;
     ctx.shadowBlur = 24 * boost;
     ctx.beginPath();
     ctx.ellipse(sx, cy, outerRx, portalH * 0.48, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    if (portalLocked && fuelRequired > 0) {
+      ctx.save();
+      ctx.shadowBlur = 0;
+      const badgeY = cy - portalH * 0.34;
+      const pillW = 164;
+      ctx.fillStyle = 'rgba(28, 8, 12, 0.92)';
+      ctx.strokeStyle = '#ff5c38';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(sx - pillW * 0.5, badgeY - 12, pillW, 24, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '800 11px "Cabinet Grotesk", Satoshi, sans-serif';
+      ctx.fillStyle = '#ffd166';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`LOCKED · ${fuelCollected}/${fuelRequired} FUEL`, sx, badgeY + 0.5);
+      ctx.restore();
+    }
 
     // Luminous inner white-cyan vortex core
     ctx.strokeStyle = '#ffffff';
@@ -2091,7 +2405,6 @@ export class GameRenderer {
     const isVoidPrism = worldTheme === 'void-prism';
     const isFluxCorridor = worldTheme === 'flux-corridor';
     const isTriad = worldTheme === 'triad-overdrive';
-    const ceilPx = ceilingHeightPx ?? 484;
 
     for (const obs of obstacles) {
       if (obs.x + obs.w < viewLeft) continue;
@@ -2122,7 +2435,7 @@ export class GameRenderer {
               cameraX,
               groundY,
               cameraYOffset,
-              ceilPx,
+              ceilingHeightPx ?? obs.h,
               time,
               zone,
               beatPulse,
@@ -2555,6 +2868,32 @@ export class GameRenderer {
       ctx.fillStyle = capCol;
       ctx.fillRect(rx, rTop, r.w, 4);
       ctx.fillRect(rx, rBot - 4, r.w, 4);
+      ctx.restore();
+    }
+
+    // Highlight the pass-through aperture window on oscillate-gate walls so the hole pops immediately!
+    if (m?.kind === 'oscillate-gate') {
+      const tOsc = 0.5 + 0.5 * Math.sin(time * m.omega + m.phase);
+      const gapBottom = m.minGapBottomPx + (m.maxGapBottomPx - m.minGapBottomPx) * tOsc;
+      const gapTop = gapBottom + m.gapHeightPx;
+      const holeBotY = groundY - (gapBottom - cameraYOffset);
+      const holeTopY = groundY - (gapTop - cameraYOffset);
+      const holeH = Math.max(4, holeBotY - holeTopY);
+      const hx = obs.x - cameraX;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 245, 212, 0.08)';
+      ctx.fillRect(hx + 2, holeTopY, obs.w - 4, holeH);
+      ctx.strokeStyle = '#00f5d4';
+      ctx.shadowColor = '#00f5d4';
+      ctx.shadowBlur = 10 + beatPulse * 5;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(hx, holeTopY + 1);
+      ctx.lineTo(hx + obs.w, holeTopY + 1);
+      ctx.moveTo(hx, holeBotY - 1);
+      ctx.lineTo(hx + obs.w, holeBotY - 1);
+      ctx.stroke();
       ctx.restore();
     }
   }

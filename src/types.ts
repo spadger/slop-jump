@@ -10,7 +10,8 @@ export type WorldTheme =
   | 'flux-corridor'
   | 'orbital-ascent'
   | 'triad-overdrive'
-  | 'stellar-pull';
+  | 'stellar-pull'
+  | 'orb-matrix';
 
 export type MusicTrackId =
   | 'neon-circuit'
@@ -20,7 +21,8 @@ export type MusicTrackId =
   | 'flux-corridor'
   | 'orbital-ascent'
   | 'triad-overdrive'
-  | 'stellar-pull';
+  | 'stellar-pull'
+  | 'orb-matrix';
 
 export type ObstacleType =
   | 'spike'
@@ -150,6 +152,15 @@ export interface GravityBoundary {
   label?: string;
 }
 
+export interface FuelCell {
+  id: number;
+  /** World X centre in pixels */
+  x: number;
+  /** World Y centre in pixels above ground */
+  y: number;
+  collected: boolean;
+}
+
 export interface ZoneTheme {
   startX: number;
   name: string;
@@ -229,6 +240,10 @@ export interface LevelDefinition {
   gravityBoundaries?: GravityBoundary[];
   /** Optional multi-paradigm mode segments (Level 7+: e.g. Runner -> Flight) */
   modeSegments?: ModeSegment[];
+  /** Collectible plasma fuel cells for horizontally scrolling Flappy-Bird flight levels */
+  fuelCells?: FuelCell[];
+  /** Minimum fuel cells required to power the Finish Portal (e.g. 3 out of 5) */
+  fuelRequired?: number;
   bpm: number;
   /** Horizontal scroll speed in px/sec */
   speed: number;

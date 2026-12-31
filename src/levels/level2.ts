@@ -147,6 +147,14 @@ function buildLevel2(): LevelDefinition {
     lengthPx: LENGTH_PX,
     maxLives: DEFAULT_MAX_LIVES,
     checkpoints: [], // 0 checkpoints by design for this 1-minute flight level
+    fuelRequired: 3,
+    fuelCells: [
+      { id: 1, x: 3648, y: 332, collected: false },
+      { id: 2, x: 7752, y: 146, collected: false },
+      { id: 3, x: 12176, y: 344, collected: false },
+      { id: 4, x: 15960, y: 152, collected: false },
+      { id: 5, x: 19836, y: 326, collected: false },
+    ],
     zones,
     obstacles: built.obstacles,
   };

@@ -187,6 +187,14 @@ function buildLevel3(): LevelDefinition {
     maxLives: DEFAULT_MAX_LIVES,
     checkpoints: built.checkpoints, // 3 optional checkpoints gated behind the hard split routes
     zones,
+    fuelRequired: 3,
+    fuelCells: [
+      { id: 1, x: 5760, y: 159, collected: false },
+      { id: 2, x: 12240, y: 336, collected: false },
+      { id: 3, x: 18720, y: 148, collected: false },
+      { id: 4, x: 25200, y: 342, collected: false },
+      { id: 5, x: 31320, y: 156, collected: false },
+    ],
     obstacles: built.obstacles,
   };
 }

@@ -34,9 +34,10 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 - `src/levels/level6.ts` — Level 6 (`06 // ORBITAL ASCENT`, vertical space-climb mode, 33 bars / 60.0 s at 132 BPM, 3 checkpoints, static lower-atmosphere gates + oscillating/repeating moving orbital gates in the second half).
 - `src/levels/level7.ts` — Level 7 (`07 // TRIAD OVERDRIVE`, 2-minute multi-paradigm level, 64 bars / 120.0 s at 128 BPM: 60 s Runner + 30 s Normal Flight w/ moving obstacles + 30 s Inverted Flight w/ moving obstacles, 4 checkpoints).
 - `src/levels/level8.ts` — Level 8 (`08 // STELLAR PULL`, 60.0 s deep-space vertical ascent towards a growing star, 33 bars at 132 BPM, lethal corridor walls, 10 s alternating left/right lateral gravity with 2 s pre-switch warning cues, moving obstacles throughout, and a 15 s wide wavy tunnel, 4 checkpoints).
+- `src/levels/level9.ts` — Level 9 (`09 // ORB MATRIX`, 2-minute runner course, 64 bars / 120.0 s at 128 BPM, continuing directly from Level 8's blazing star-corona finale: mandatory vs. trap orbs, 3 beat-synced orb ladders, and 6 oscillating runner walls with pass-through holes including 4 orb-decision walls, 4 checkpoints).
 - `src/climbMotion.ts` — Single-source-of-truth moving-obstacle segment solver (`getClimbSolidSegments`) shared by collision detection and canvas rendering in vertical climb mode.
-- `src/flightMotion.ts` — Single-source-of-truth moving flight obstacle solver (`getFlightSolidRects`) shared by collision detection and canvas rendering for oscillating vertical flight gates and bobbing barriers.
-- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6, LEVEL_7, LEVEL_8]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
+- `src/flightMotion.ts` — Single-source-of-truth moving obstacle solver (`getFlightSolidRects`) shared by collision detection and canvas rendering for oscillating vertical flight gates, bobbing barriers, and runner oscillating walls with holes.
+- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6, LEVEL_7, LEVEL_8, LEVEL_9]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
 - `public/assets/` — Splash art (`title-hero.png`, `victory-hero.png`).
 
 ## Gameplay Rules (Preserve Unless Explicitly Changed)
@@ -145,6 +146,21 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **Duration & Checkpoints:** Exactly `60.0` seconds (`33` bars at 132 BPM, `24,000` px at `400` px/s) with **4 checkpoints** at `10.0` s (`SOLAR WIND`), `25.0` s (`PLASMA TUNNEL` — wavy tunnel entry), `40.0` s (`CORONA SURGE` — wavy tunnel exit), and `50.0` s (`STAR APPROACH`).
 - **10-Second Alternating Lateral Gravity & Lethal Walls:** `lethalWalls: true` renders crimson serrated hazard teeth on both corridor rails (touching either wall costs 1 life). `lateralGravityAccel: 760` px/s² switches left (`-1`) ↔ right (`+1`) every **10.0 seconds** (`0–10` L, `10–20` R, `20–30` L, `30–40` R, `40–50` L, `50–60` R). Visual & audio cues include ambient directional gravity-drift filaments, world-space dashed Gravity Switch gates (`◀◀ GRAVITY LEFT` / `▶▶ GRAVITY RIGHT`), a 2.0-second pre-switch countdown banner with pulsing upcoming-wall beacon + sonar double-ping (`playGravityWarning`), and a polarity-flip burst halo (`playGravityFlip`).
 - **Moving Obstacles Throughout + 15-Second Wide Wavy Tunnel:** `30` moving obstacles (`oscillate-block`, `oscillate-gate`, and safe-cycle `wrap-gate`) run across the entire 60 s ascent — including 4 compact gently oscillating solar drones inside the **exact 15.0-second (`25–40` s) wide `268` px sculpted wavy tunnel** (smooth 2.5-cycle sinusoidal S-wave canyon with `6.7×` craft width clearance so fighting lateral gravity and the `30.0` s mid-tunnel reversal stays fair).
+
+## Horizontal Flight Fuel Cell Mechanic (Levels 2, 3, 4, 5 & 7)
+
+- **Scope:** Every horizontally scrolling Flappy-Bird flight level (`LEVEL_2`, `LEVEL_3`, `LEVEL_4`, `LEVEL_5`, and Acts II–III of `LEVEL_7`) places **5 collectible plasma fuel cells** (`level.fuelCells`, `level.fuelRequired = 3`) in obstacle-free flight lanes at varied altitudes.
+- **HUD & Finish Portal Gate:** A 5-cell fuel gauge (`#hud-fuel`, showing `X/3 FUEL`) sits beside the lives pips and illuminates emerald-green once `>= 3` cells are collected. Before collecting 3 cells, the Finish Portal renders in locked crimson-amber (`LOCKED · X/3 FUEL`). Reaching the Finish Portal with fewer than 3 cells triggers a power-down buzz (`playPortalLocked`), costs 1 life, and rewinds to the latest checkpoint (or start `x = 0`) that still leaves enough reachable fuel cells ahead to reach 3. Rewinding past any collected fuel cell cleanly resets it so cells cannot be double-farmed.
+
+## Level 9 Current Summary
+
+- **File:** `src/levels/level9.ts` (`09 // ORB MATRIX`)
+- **Mode / Theme / Track:** `runner` (with `flightMotion` oscillating runner walls) · `orb-matrix` (continues directly from Level 8's blazing golden-crimson star finale: colossal looming star photosphere with rotating coronal flares, tilted dashed Dyson collector ring, rising golden solar embers, and silhouetted Dyson-ring megastructure skyline across 5 zones: `CORONA ENTRY`, `PHOTOSPHERE`, `FLARE DECODER`, `DYSON APERTURE`, `STELLAR CORE`) · 128 BPM F-minor cyber-bounce synthwave (`orb-matrix`)
+- **Duration & Checkpoints:** Exactly `120.0` seconds (`64` bars at 128 BPM, `50,400` px at `420` px/s) with **4 checkpoints** at Bars `13`, `26`, `40`, and `52`.
+- **Orb Decisions, Orb Ladders & Oscillating Walls (`424` obstacle entities, `47` orbs):**
+  - **Mandatory vs. Trap Orbs:** Interleaves wide mandatory orb pits (`mandatoryOrbPit`, `mandatoryOrbLedge`) with decoy trap orbs positioned beneath downward spiked overhangs (`trapOrbCeiling`) and overhead spinning saws (`trapOrbSaw`) where skipping the orb glides safely underneath while tapping Space launches into the trap.
+  - **3 Beat-Synced Orb Ladders (`orbLadder`):** 3-rung (Bar 16.8), 4-rung (Bar 33.2), and 5-rung climax (Bar 56.2) vertical-diagonal staircases spaced 1 beat (`196` px, `+80` px) apart over continuous spike beds onto elevated sky-platforms, tracked smoothly by upward `cameraYOffset`.
+  - **6 Oscillating Runner Walls with Pass-Through Holes:** Towering `540` px oscillating gates (2 pure jump-timing walls + **4 Decision-Orb Oscillating Walls** with a floating orb `118` px ahead where reading the moving hole dictates hitting the orb for a high opening vs. skipping for a low opening — verified 16/16 arrival phases passable on all 6 walls).
 
 ## Planned Future Flight Mechanics (Backlog — Do Not Implement Until Asked)
 
