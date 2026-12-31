@@ -1,5 +1,6 @@
 import { CyberAudioEngine } from './audio';
 import { getClimbSolidSegments } from './climbMotion';
+import { getFlightSolidRects } from './flightMotion';
 import {
   LEVELS,
   getDefaultSelectedLevelId,
@@ -17,6 +18,8 @@ import type {
   FlightPhysicsConfig,
   GameScreen,
   LevelDefinition,
+  LevelMode,
+  ModeSegment,
   Obstacle,
   PlayerState,
   SaveData,
@@ -277,14 +280,32 @@ export class PulseVectorGame {
       gravityBoundaries: def.gravityBoundaries
         ? def.gravityBoundaries.map((b) => ({ ...b }))
         : undefined,
+      modeSegments: def.modeSegments ? def.modeSegments.map((s) => ({ ...s })) : undefined,
       checkpoints: def.checkpoints.map((c) => ({ ...c, activated: false })),
       zones: def.zones.map((z) => ({ ...z })),
       obstacles: def.obstacles.map((o) => ({
         ...o,
         triggered: false,
         climbMotion: o.climbMotion ? { ...o.climbMotion } : undefined,
+        flightMotion: o.flightMotion ? { ...o.flightMotion } : undefined,
       })),
     };
+  }
+
+  private getActiveModeSegmentAtX(x: number): ModeSegment | null {
+    const segs = this.level.modeSegments;
+    if (!segs || segs.length === 0) return null;
+    let active = segs[0];
+    for (const s of segs) {
+      if (x >= s.startX) active = s;
+    }
+    return active;
+  }
+
+  private getActiveModeAtX(x: number): LevelMode {
+    const seg = this.getActiveModeSegmentAtX(x);
+    if (seg) return seg.mode;
+    return this.level.mode ?? 'runner';
   }
 
   private getFlightConfig(): FlightPhysicsConfig {
@@ -329,14 +350,16 @@ export class PulseVectorGame {
   }
 
   private getSpawnY(checkpointIndex = -1): number {
-    if (this.level.mode === 'climb') {
+    const spawnX = checkpointIndex >= 0 ? (this.level.checkpoints[checkpointIndex]?.x ?? 0) : 0;
+    const activeMode = this.getActiveModeAtX(spawnX);
+    if (activeMode === 'climb') {
       if (checkpointIndex >= 0) {
         const cp = this.level.checkpoints[checkpointIndex];
         if (cp?.spawnY !== undefined) return cp.spawnY;
       }
       return this.getClimbConfig().spawnLateralX;
     }
-    if (this.level.mode !== 'flight') return 0;
+    if (activeMode !== 'flight') return 0;
     if (checkpointIndex >= 0) {
       const cp = this.level.checkpoints[checkpointIndex];
       if (cp?.spawnY !== undefined) return cp.spawnY;
@@ -842,8 +865,9 @@ export class PulseVectorGame {
     const p = this.player;
     const cpX = Math.max(0, Math.min(this.level.lengthPx - 40, Math.round(p.x)));
     const zone = this.getCurrentZone(cpX);
-    const isFlight = this.level.mode === 'flight';
-    const isClimb = this.level.mode === 'climb';
+    const activeMode = this.getActiveModeAtX(cpX);
+    const isFlight = activeMode === 'flight';
+    const isClimb = activeMode === 'climb';
 
     const existingIdx = this.level.checkpoints.findIndex((c) => c.isDebug);
     const cpIndex = existingIdx >= 0 ? existingIdx : this.level.checkpoints.length;
@@ -925,6 +949,14 @@ export class PulseVectorGame {
     cp.zoneName = this.getCurrentZone(cp.x).name;
     if (this.level.gravityBoundaries?.length) {
       cp.spawnGravityDirection = this.getExpectedGravityAtX(cp.x);
+    }
+    if (this.level.modeSegments?.length) {
+      const m = this.getActiveModeAtX(cp.x);
+      if (m === 'flight' && cp.spawnY === undefined) {
+        cp.spawnY = this.getFlightConfig().spawnY;
+      } else if (m === 'runner') {
+        cp.spawnY = undefined;
+      }
     }
 
     const existingDot = this.hudCheckpointMarkersEl.children[debugIdx] as HTMLElement | undefined;
@@ -1278,17 +1310,19 @@ export class PulseVectorGame {
       return;
     }
 
-    // Active Gameplay ('playing')
-    if (this.level.mode === 'flight') {
+    // Active Gameplay ('playing') — supports multi-paradigm levels via modeSegments
+    const activeMode = this.getActiveModeAtX(this.player.x);
+    if (activeMode === 'flight') {
       this.stepFlightGameplay(dt);
       return;
     }
-    if (this.level.mode === 'climb') {
+    if (activeMode === 'climb') {
       this.stepClimbGameplay(dt);
       return;
     }
 
     const p = this.player;
+    const prevX = p.x;
     const prevY = p.y;
     const wasGrounded = p.grounded;
 
@@ -1326,6 +1360,25 @@ export class PulseVectorGame {
     p.x += this.level.speed * dt;
     p.vy -= GRAVITY * dt;
     p.y += p.vy * dt;
+
+    // 3b. Multi-paradigm Runner -> Flight transition lift (smooth launch into mid-air flight!)
+    let enteredFlightThisStep = false;
+    if (this.getActiveModeAtX(prevX) === 'runner' && this.getActiveModeAtX(p.x) === 'flight') {
+      enteredFlightThisStep = true;
+      p.y = Math.max(p.y, 28);
+      p.vy = Math.max(p.vy, 340);
+      p.grounded = false;
+      p.rotation = 0;
+      p.flipSpinAngle = 0;
+      p.flipSpinStart = 0;
+      p.flipSpinTarget = 0;
+      p.flipSpinElapsed = GRAVITY_FLIP_SPIN_SECONDS;
+      p.gravityDirection = this.getExpectedGravityAtX(p.x);
+      p.flipFlash = 1;
+      this.audio.playGravityFlip(1);
+      this.particles.emitPolarityFlip(p.x + p.size * 0.5, p.y + p.size * 0.5, 1);
+      this.showToast('FLIGHT MODE ENGAGED', 'Hold Space to fire thruster', 'checkpoint', 2.0);
+    }
 
     // Ground floor resolution (y = 0)
     p.grounded = false;
@@ -1386,7 +1439,11 @@ export class PulseVectorGame {
         this.recordBestProgress();
         this.audio.playCheckpoint();
         this.particles.emitCheckpointBurst(cp.x, 0);
-        this.showToast(`CHECKPOINT ${cp.index + 1} REACHED`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
+        if (enteredFlightThisStep) {
+          this.showToast(`CHECKPOINT ${cp.index + 1} · FLIGHT MODE`, 'Hold Space to fire thruster', 'checkpoint', 2.2);
+        } else {
+          this.showToast(`CHECKPOINT ${cp.index + 1} REACHED`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
+        }
       }
     }
 
@@ -1494,9 +1551,12 @@ export class PulseVectorGame {
       }
     }
 
-    // Floor & ceiling bounds resolution (lethal obstacles when cfg.lethalBounds is true)
+    // Floor & ceiling bounds resolution (lethal obstacles when cfg.lethalBounds is true & past launch grace)
     p.grounded = false;
-    if (cfg.lethalBounds) {
+    const modeSeg = this.getActiveModeSegmentAtX(p.x);
+    const lethalBoundsActive =
+      cfg.lethalBounds && (!modeSeg?.lethalBoundsStartX || p.x >= modeSeg.lethalBoundsStartX);
+    if (lethalBoundsActive) {
       if (p.y <= 2) {
         p.y = 0;
         this.handleObstacleHit();
@@ -1745,6 +1805,9 @@ export class PulseVectorGame {
     const pBottom = p.y;
     const pTop = p.y + p.size;
 
+    const isFlightModeNow = this.getActiveModeAtX(p.x) === 'flight';
+    const flightCeilingPx = isFlightModeNow ? this.getFlightConfig().ceilingHeightPx : 484;
+
     const obstacles = this.level.obstacles;
     for (let i = 0; i < obstacles.length; i++) {
       const obs = obstacles[i];
@@ -1752,23 +1815,26 @@ export class PulseVectorGame {
       if (obs.x > pRight + 20) break;
 
       if (obs.type === 'block') {
-        if (this.level.mode === 'flight') {
-          // In flight mode, forge pillars act like Flappy Bird barriers (generous 6px hitbox forgiveness)
+        if (isFlightModeNow) {
+          // In flight mode, static & moving forge pillars act like Flappy Bird barriers (generous 6px inset)
           const inset = 6;
-          if (
-            this.aabbOverlap(
-              pLeft + inset,
-              pBottom + inset,
-              pRight - inset,
-              pTop - inset,
-              obs.x,
-              obs.y,
-              obs.x + obs.w,
-              obs.y + obs.h,
-            )
-          ) {
-            this.handleObstacleHit();
-            return true;
+          const rects = getFlightSolidRects(obs, this.elapsedTime, flightCeilingPx);
+          for (const r of rects) {
+            if (
+              this.aabbOverlap(
+                pLeft + inset,
+                pBottom + inset,
+                pRight - inset,
+                pTop - inset,
+                r.x,
+                r.y,
+                r.x + r.w,
+                r.y + r.h,
+              )
+            ) {
+              this.handleObstacleHit();
+              return true;
+            }
           }
           continue;
         }
@@ -2209,7 +2275,7 @@ export class PulseVectorGame {
         level: {
           id: this.level.id,
           name: this.level.name,
-          mode: this.level.mode ?? 'runner',
+          mode: this.getActiveModeAtX(this.player.x),
           controlMode: this.level.flightConfig?.controlMode ?? 'hold-thrust',
           worldTheme: this.level.worldTheme ?? 'neon-circuit',
           gravityDirection: this.level.flightConfig?.gravityDirection ?? 1,

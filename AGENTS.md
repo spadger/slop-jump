@@ -32,8 +32,10 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 - `src/levels/level4.ts` — Level 4 (`04 // PHASE RIFT`, tap-to-flip gravity flight mode, 50 bars / 90.9 s at 132 BPM, 3 checkpoints across 2 hard-vs-easy split routes + midpoint).
 - `src/levels/level5.ts` — Level 5 (`05 // POLARITY GRID`, hold-to-thrust flight with 4 alternating-gravity 15 s sectors, 32 bars / 60.0 s at 128 BPM, 3 divider checkpoints at 2 s flip boundaries).
 - `src/levels/level6.ts` — Level 6 (`06 // ORBITAL ASCENT`, vertical space-climb mode, 33 bars / 60.0 s at 132 BPM, 3 checkpoints, static lower-atmosphere gates + oscillating/repeating moving orbital gates in the second half).
+- `src/levels/level7.ts` — Level 7 (`07 // TRIAD OVERDRIVE`, 2-minute multi-paradigm level, 64 bars / 120.0 s at 128 BPM: 60 s Runner + 30 s Normal Flight w/ moving obstacles + 30 s Inverted Flight w/ moving obstacles, 4 checkpoints).
 - `src/climbMotion.ts` — Single-source-of-truth moving-obstacle segment solver (`getClimbSolidSegments`) shared by collision detection and canvas rendering in vertical climb mode.
-- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
+- `src/flightMotion.ts` — Single-source-of-truth moving flight obstacle solver (`getFlightSolidRects`) shared by collision detection and canvas rendering for oscillating vertical flight gates and bobbing barriers.
+- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6, LEVEL_7]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
 - `public/assets/` — Splash art (`title-hero.png`, `victory-hero.png`).
 
 ## Gameplay Rules (Preserve Unless Explicitly Changed)
@@ -124,6 +126,16 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **Duration & Checkpoints:** Exactly `60.0` seconds (`33` bars at 132 BPM, `24,000` px at `400` px/s) with **3 checkpoints** at `15.0` s (Stratosphere), `30.0` s (Karman Line — exact start of moving obstacles), and `45.0` s (Deep Space).
 - **Controls:** Craft climbs automatically at `400` px/s inside a centred `560` px vertical launch shaft (auto-scaled on narrow mobile portrait screens). Desktop steers with `ArrowLeft` / `ArrowRight` (or `A` / `D`); mobile and tablet display two dedicated on-screen `◀` / `▶` buttons (`#climb-touch-controls`) positioned cleanly above the bottom-left FPS meter.
 - **Moving Obstacles (Second Half, 30–60 s):** Combines oscillating orbital shuttles (`oscillate-block`), swaying full-width gates (`oscillate-gate`), and repeating wrapping conveyor gates (`wrap-gate`, with animated directional chevrons inside the bars). Every `wrap-gate` strictly enforces `cycleWidth <= corridorWidthPx - gapWidth - 10` so a full-width viable gap (`>= 152` px) is mathematically guaranteed to exist inside the corridor at every millisecond.
+
+## Level 7 Current Summary
+
+- **File:** `src/levels/level7.ts` (`07 // TRIAD OVERDRIVE`)
+- **Mode / Theme / Track:** Multi-paradigm via `modeSegments` (`runner` → `flight`) + `gravityBoundaries` · `triad-overdrive` (cyber-cyan/violet Runner → solar-gold Flight → hyper-crimson/mint Inverted Flight) · 128 BPM D-minor 3-movement cyber anthem (`triad-overdrive`)
+- **Duration & 3 Acts:** Exactly `120.0` seconds (`64` bars at 128 BPM, `50,400` px at `420` px/s):
+  1. **Act I (`0:00 – 1:00`, Bars 0–32):** Normal ground-jumping Runner mode featuring spikes, blocks, 3- and 4-ledge `holdRamp`s, two standalone 3-spike jumps, `orbGap`, `skybridge`s, `padTrapPair`, and a timed 3-pad `padTrapSequence`.
+  2. **Act II (`1:00 – 1:30`, Bars 32–48):** Normal-gravity hold-to-thrust Flight mode (`+1`) entered via a glowing `FLIGHT MODE · HOLD SPACE` portal with automatic upward launch lift and 1.0 s floor-tooth grace, featuring 8 moving vertical obstacles (`oscillate-gate` gliding gaps & `oscillate-block` bobbing reactor cores) with dashed guide tracks & motion chevrons.
+  3. **Act III (`1:30 – 2:00`, Bars 48–64):** Reverse-gravity hold-to-thrust Flight mode (`-1`) entered via a clear 2.0-second Gravity-Flip Boundary (with immediate midpoint flip + 540° / 250 ms sprite spin), featuring 9 moving vertical obstacles into the 3-act Finish Portal.
+- **Checkpoints:** 4 checkpoints at `0:30` (Act I mid), `1:00` (Flight Mode portal), `1:30` (Gravity-Flip boundary), and `1:45` (Act III mid).
 
 ## Planned Future Flight Mechanics (Backlog — Do Not Implement Until Asked)
 

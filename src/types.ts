@@ -8,7 +8,8 @@ export type WorldTheme =
   | 'cryo-spire'
   | 'void-prism'
   | 'flux-corridor'
-  | 'orbital-ascent';
+  | 'orbital-ascent'
+  | 'triad-overdrive';
 
 export type MusicTrackId =
   | 'neon-circuit'
@@ -16,7 +17,8 @@ export type MusicTrackId =
   | 'cryo-spire'
   | 'phase-rift'
   | 'flux-corridor'
-  | 'orbital-ascent';
+  | 'orbital-ascent'
+  | 'triad-overdrive';
 
 export type ObstacleType =
   | 'spike'
@@ -59,6 +61,35 @@ export type ClimbObstacleMotion =
       phasePx: number;
     };
 
+export type FlightObstacleMotion =
+  | {
+      /** Vertical Flappy-style pillar-pair whose opening glides smoothly up <-> down */
+      kind: 'oscillate-gate';
+      gapHeightPx: number;
+      minGapBottomPx: number;
+      maxGapBottomPx: number;
+      omega: number;
+      phase: number;
+    }
+  | {
+      /** Single floating barrier bobbing smoothly vertically between minY and maxY */
+      kind: 'oscillate-block';
+      minY: number;
+      maxY: number;
+      omega: number;
+      phase: number;
+    };
+
+export interface ModeSegment {
+  /** World X start of this paradigm segment (px) */
+  startX: number;
+  mode: 'runner' | 'flight';
+  /** Optional world X where flight lethal floor/ceiling teeth begin (grants clean launch grace after Runner->Flight) */
+  lethalBoundsStartX?: number;
+  /** Banner label displayed on the transition portal when entering this segment */
+  portalLabel?: string;
+}
+
 export interface Obstacle {
   id: number;
   type: ObstacleType;
@@ -74,6 +105,8 @@ export interface Obstacle {
   triggered?: boolean;
   /** Optional lateral motion descriptor used by vertical climb levels (Level 6+) */
   climbMotion?: ClimbObstacleMotion;
+  /** Optional vertical motion descriptor used by flight levels with moving obstacles (Level 7+) */
+  flightMotion?: FlightObstacleMotion;
 }
 
 export interface Checkpoint {
@@ -182,6 +215,8 @@ export interface LevelDefinition {
   routeMarkers?: RouteMarker[];
   /** Optional timed gravity-flip boundary corridors (Level 5+) */
   gravityBoundaries?: GravityBoundary[];
+  /** Optional multi-paradigm mode segments (Level 7+: e.g. Runner -> Flight) */
+  modeSegments?: ModeSegment[];
   bpm: number;
   /** Horizontal scroll speed in px/sec */
   speed: number;

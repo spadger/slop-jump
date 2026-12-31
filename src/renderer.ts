@@ -1,8 +1,10 @@
 import { getClimbSolidSegments } from './climbMotion';
+import { getFlightSolidRects } from './flightMotion';
 import type {
   Checkpoint,
   GravityBoundary,
   LevelDefinition,
+  ModeSegment,
   Obstacle,
   PlayerState,
   RouteMarker,
@@ -60,7 +62,7 @@ export class GameRenderer {
   }
 
   private getGroundYForLevel(level: LevelDefinition): number {
-    if (level.mode === 'flight') {
+    if (level.mode === 'flight' || Boolean(level.flightConfig)) {
       const ceilingH = level.flightConfig?.ceilingHeightPx ?? 484;
       const topClearance = 82; // cleanly clears the 64px top HUD bar
       const slack = this.height - topClearance - ceilingH;
@@ -99,7 +101,19 @@ export class GameRenderer {
     const isCryoSpire = worldTheme === 'cryo-spire';
     const isVoidPrism = worldTheme === 'void-prism';
     const isFluxCorridor = worldTheme === 'flux-corridor';
-    const isFlight = frame.level.mode === 'flight';
+    const isTriad = worldTheme === 'triad-overdrive';
+    const activeModeSeg = (() => {
+      const segs = frame.level.modeSegments;
+      if (!segs || segs.length === 0) return null;
+      let active = segs[0];
+      for (const s of segs) {
+        if (frame.player.x >= s.startX) active = s;
+      }
+      return active;
+    })();
+    const isFlight = activeModeSeg ? activeModeSeg.mode === 'flight' : frame.level.mode === 'flight';
+    const firstFlightSeg = frame.level.modeSegments?.find((s) => s.mode === 'flight') ?? null;
+    const hasFlightCorridor = isFlight || Boolean(firstFlightSeg);
     const isFlipMode = Boolean(isFlight && frame.level.flightConfig?.controlMode === 'gravity-flip');
     const usesSpinOrientation = isFlipMode || Boolean(frame.level.gravityBoundaries?.length);
     const gravityDirection: 1 | -1 = isFlight
@@ -116,7 +130,7 @@ export class GameRenderer {
       this.drawCryoSpireSky(ctx, width, height, groundY, frame);
     } else if (isVoidPrism) {
       this.drawVoidPrismSky(ctx, width, height, groundY, frame, gravityDirection);
-    } else if (isFluxCorridor) {
+    } else if (isFluxCorridor || (isTriad && isFlight)) {
       this.drawFluxCorridorSky(ctx, width, height, groundY, frame, gravityDirection);
     } else {
       this.drawSky(ctx, width, height, groundY, frame);
@@ -129,15 +143,18 @@ export class GameRenderer {
       this.drawCryoSpireSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
     } else if (isVoidPrism) {
       this.drawVoidPrismSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
-    } else if (isFluxCorridor) {
+    } else if (isFluxCorridor || (isTriad && isFlight)) {
       this.drawFluxCorridorSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else {
       this.drawParallaxSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
     }
 
-    // 3. Perspective ground floor (+ riveted overhead ceiling rail in flight mode)
+    // 3. Perspective ground floor (+ riveted overhead ceiling rail in flight mode / flight segments)
     const ceilingHeightPx = frame.level.flightConfig?.ceilingHeightPx;
-    const lethalBounds = Boolean(isFlight && frame.level.flightConfig?.lethalBounds);
+    const lethalBounds = Boolean(hasFlightCorridor && frame.level.flightConfig?.lethalBounds);
+    const lethalStartWorldX = firstFlightSeg
+      ? (firstFlightSeg.lethalBoundsStartX ?? firstFlightSeg.startX)
+      : undefined;
     this.drawGround(
       ctx,
       width,
@@ -148,8 +165,9 @@ export class GameRenderer {
       frame.beatPulse,
       worldTheme,
       lethalBounds,
+      lethalStartWorldX,
     );
-    if (isFlight && ceilingHeightPx) {
+    if (hasFlightCorridor && ceilingHeightPx) {
       this.drawFlightCeiling(
         ctx,
         width,
@@ -161,10 +179,23 @@ export class GameRenderer {
         frame.beatPulse,
         worldTheme,
         lethalBounds,
+        firstFlightSeg?.startX,
       );
     }
 
-    // 4. World entities (gravity boundaries, route signposts, checkpoints, finish portal, obstacles)
+    // 4. World entities (mode transition portals, gravity boundaries, route signposts, checkpoints, finish portal, obstacles)
+    if (frame.level.modeSegments && frame.level.modeSegments.length > 1 && ceilingHeightPx) {
+      this.drawModeTransitionPortals(
+        ctx,
+        frame.level.modeSegments,
+        frame.cameraX,
+        groundY,
+        frame.cameraYOffset,
+        ceilingHeightPx,
+        frame.time,
+        frame.beatPulse,
+      );
+    }
     if (frame.level.gravityBoundaries && frame.level.gravityBoundaries.length > 0 && ceilingHeightPx) {
       this.drawGravityBoundaries(
         ctx,
@@ -203,6 +234,7 @@ export class GameRenderer {
       frame.zone,
       frame.beatPulse,
       worldTheme,
+      ceilingHeightPx,
     );
 
     // 5. Particles (+ dramatic 3-act Finish Portal warp spectacle when finishing!)
@@ -1158,6 +1190,89 @@ export class GameRenderer {
     }
   }
 
+  /**
+   * Renders glowing paradigm transition portals for multi-paradigm levels (Level 7+):
+   * marks the Runner -> Flight ignition gate with upward lift chevrons and a floating banner.
+   */
+  private drawModeTransitionPortals(
+    ctx: CanvasRenderingContext2D,
+    segments: ModeSegment[],
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    ceilingHeightPx: number,
+    time: number,
+    beatPulse: number,
+  ): void {
+    const viewLeft = cameraX - 240;
+    const viewRight = cameraX + this.width + 240;
+    const botY = groundY + cameraYOffset;
+    const topY = groundY - (ceilingHeightPx - cameraYOffset);
+    const corrH = botY - topY;
+
+    for (let i = 1; i < segments.length; i++) {
+      const seg = segments[i];
+      if (seg.startX < viewLeft || seg.startX > viewRight) continue;
+      const sx = seg.startX - cameraX;
+      const col = seg.mode === 'flight' ? '#ffb703' : '#00f0ff';
+      const rgb = seg.mode === 'flight' ? '255, 183, 3' : '0, 240, 255';
+
+      ctx.save();
+      // Luminous energy curtain
+      const curtain = ctx.createLinearGradient(sx - 60, 0, sx + 90, 0);
+      curtain.addColorStop(0, `rgba(${rgb}, 0)`);
+      curtain.addColorStop(0.4, `rgba(${rgb}, ${0.32 + beatPulse * 0.16})`);
+      curtain.addColorStop(1, `rgba(${rgb}, 0)`);
+      ctx.fillStyle = curtain;
+      ctx.fillRect(sx - 60, topY, 150, corrH);
+
+      // Rising anti-gravity launch chevrons inside the portal column
+      const shift = (time * 110) % 52;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.4;
+      for (let y = botY - shift; y > topY + 46; y -= 52) {
+        ctx.globalAlpha = 0.45;
+        ctx.beginPath();
+        ctx.moveTo(sx - 18, y + 8);
+        ctx.lineTo(sx, y - 8);
+        ctx.lineTo(sx + 18, y + 8);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      // Crisp white-gold portal seam
+      ctx.strokeStyle = '#ffffff';
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(sx, topY);
+      ctx.lineTo(sx, botY);
+      ctx.stroke();
+
+      // Overhead banner pill
+      const label = seg.portalLabel ? `▲  ${seg.portalLabel}  ▲` : '▲  MODE SHIFT  ▲';
+      ctx.font = '800 13px "Cabinet Grotesk", Satoshi, sans-serif';
+      const pillW = Math.max(220, ctx.measureText(label).width + 28);
+      const pillH = 28;
+      const pillY = topY + 26;
+      ctx.fillStyle = 'rgba(12, 8, 22, 0.92)';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(sx - pillW * 0.5, pillY, pillW, pillH, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, sx, pillY + pillH * 0.5 + 0.5);
+      ctx.restore();
+    }
+  }
+
   private drawParallaxSkyline(
     ctx: CanvasRenderingContext2D,
     w: number,
@@ -1224,6 +1339,7 @@ export class GameRenderer {
     beatPulse: number,
     worldTheme: WorldTheme = 'neon-circuit',
     lethalBounds = false,
+    lethalStartWorldX?: number,
   ): void {
     const floorH = h - groundY + 24;
     const floorGrad = ctx.createLinearGradient(0, groundY, 0, h);
@@ -1277,7 +1393,15 @@ export class GameRenderer {
       worldTheme === 'void-prism' ? '#2c0732' : worldTheme === 'cryo-spire' ? '#240928' : '#2d0905';
     const hazardGlow =
       worldTheme === 'void-prism' ? '#ff4fd8' : worldTheme === 'cryo-spire' ? '#ff4da6' : '#ff4d2e';
-    if (lethalBounds) {
+    const lethalClipStartX =
+      lethalStartWorldX !== undefined ? Math.max(-16, lethalStartWorldX - cameraX) : -16;
+    if (lethalBounds && lethalClipStartX < w + 16) {
+      ctx.save();
+      if (lethalStartWorldX !== undefined) {
+        ctx.beginPath();
+        ctx.rect(lethalClipStartX, groundY - 24, w + 32 - lethalClipStartX, 44);
+        ctx.clip();
+      }
       const toothW = 22;
       const toothH = 8;
       const toothOff = -((cameraX % toothW) + toothW) % toothW;
@@ -1299,6 +1423,25 @@ export class GameRenderer {
       ctx.shadowBlur = 14 + beatPulse * 10;
       ctx.strokeStyle = hazardGlow;
       ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(lethalClipStartX, groundY);
+      ctx.lineTo(w + 16, groundY);
+      ctx.stroke();
+      ctx.restore();
+
+      if (lethalClipStartX > -16) {
+        ctx.globalAlpha = 1;
+        ctx.shadowColor = zone.accent;
+        ctx.shadowBlur = 12 + beatPulse * 10;
+        ctx.strokeStyle = zone.accent;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-16, groundY);
+        ctx.lineTo(lethalClipStartX, groundY);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
     } else {
       ctx.globalAlpha = 1;
       ctx.shadowColor = zone.accent;
@@ -1324,7 +1467,10 @@ export class GameRenderer {
     beatPulse: number,
     worldTheme: WorldTheme = 'solar-forge',
     lethalBounds = false,
+    startWorldX?: number,
   ): void {
+    const startScreenX = startWorldX !== undefined ? startWorldX - cameraX : -16;
+    if (startScreenX > w + 24) return;
     const ceilScreenY = groundY - (ceilingHeightPx - cameraYOffset);
     const beamH = 26;
     const isCryo = worldTheme === 'cryo-spire';
@@ -1333,6 +1479,11 @@ export class GameRenderer {
     const hazardFill = isVoid ? '#2c0732' : isCryo ? '#240928' : '#2d0905';
     const hazardGlow = isVoid ? '#ff4fd8' : isCryo ? '#ff4da6' : '#ff4d2e';
     ctx.save();
+    if (startWorldX !== undefined) {
+      ctx.beginPath();
+      ctx.rect(Math.max(-16, startScreenX), ceilScreenY - beamH - 12, w + 40, beamH + 40);
+      ctx.clip();
+    }
 
     // Heavy overhead girder above the flight corridor
     const girderGrad = ctx.createLinearGradient(0, ceilScreenY - beamH, 0, ceilScreenY);
@@ -1931,6 +2082,7 @@ export class GameRenderer {
     zone: ZoneTheme,
     beatPulse: number,
     worldTheme: WorldTheme = 'neon-circuit',
+    ceilingHeightPx?: number,
   ): void {
     const viewLeft = cameraX - 100;
     const viewRight = cameraX + this.width + 100;
@@ -1938,6 +2090,8 @@ export class GameRenderer {
     const isCryoSpire = worldTheme === 'cryo-spire';
     const isVoidPrism = worldTheme === 'void-prism';
     const isFluxCorridor = worldTheme === 'flux-corridor';
+    const isTriad = worldTheme === 'triad-overdrive';
+    const ceilPx = ceilingHeightPx ?? 484;
 
     for (const obs of obstacles) {
       if (obs.x + obs.w < viewLeft) continue;
@@ -1961,13 +2115,25 @@ export class GameRenderer {
           this.drawIceSpire(ctx, sx, topY, obs.w, obs.h, true, zone, beatPulse, isVoidPrism);
           break;
         case 'block':
-          if (isSolarForge) {
+          if (obs.flightMotion) {
+            this.drawMovingFlightObstacle(
+              ctx,
+              obs,
+              cameraX,
+              groundY,
+              cameraYOffset,
+              ceilPx,
+              time,
+              zone,
+              beatPulse,
+            );
+          } else if (isSolarForge) {
             this.drawSolarForgePillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
           } else if (isCryoSpire) {
             this.drawCryoSpirePillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
           } else if (isVoidPrism) {
             this.drawVoidPrismPillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
-          } else if (isFluxCorridor) {
+          } else if (isFluxCorridor || (isTriad && obs.h >= 60)) {
             this.drawFluxCorridorPillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
           } else {
             this.drawBlock(ctx, sx, topY, obs.w, obs.h, zone);
@@ -2303,6 +2469,94 @@ export class GameRenderer {
     ctx.fillRect(x, topY, w, 3.5);
     ctx.fillRect(x, topY + h - 3.5, w, 3.5);
     ctx.restore();
+  }
+
+  /**
+   * Renders moving vertical flight gates & oscillating blocks (Level 7+):
+   * draws a subtle vertical guide-track rail plus electric plasma-rimmed pillars with
+   * directional motion chevrons so moving barriers are immediately distinct from static ones.
+   */
+  private drawMovingFlightObstacle(
+    ctx: CanvasRenderingContext2D,
+    obs: Obstacle,
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    ceilingHeightPx: number,
+    time: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+  ): void {
+    const rects = getFlightSolidRects(obs, time, ceilingHeightPx);
+    const sx = obs.x - cameraX;
+    const cx = sx + obs.w * 0.5;
+    const botY = groundY + cameraYOffset;
+    const topY = groundY - (ceilingHeightPx - cameraYOffset);
+
+    // Subtle vertical dashed guide track spanning the motion range
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 7]);
+    ctx.beginPath();
+    ctx.moveTo(cx, topY + 6);
+    ctx.lineTo(cx, botY - 6);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Instantaneous vertical velocity sign for directional chevron cue
+    const m = obs.flightMotion;
+    const velSign = m ? (Math.cos(time * m.omega + m.phase) >= 0 ? -1 : 1) : 1; // screen Y: -1 = moving up, +1 = moving down
+    const strokeCol = '#ffbe0b';
+    const capCol = zone.accentSecondary;
+
+    for (const r of rects) {
+      const rx = r.x - cameraX;
+      const rBot = groundY - (r.y - cameraYOffset);
+      const rTop = rBot - r.h;
+
+      ctx.save();
+      const grad = ctx.createLinearGradient(rx, rTop, rx + r.w, rBot);
+      grad.addColorStop(0, '#2a1238');
+      grad.addColorStop(0.5, '#190b28');
+      grad.addColorStop(1, '#2d1226');
+      ctx.fillStyle = grad;
+      ctx.fillRect(rx, rTop, r.w, r.h);
+
+      // Animated motion chevron pips inside the moving barrier
+      if (r.h >= 34) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rx + 4, rTop + 6, Math.max(2, r.w - 8), Math.max(2, r.h - 12));
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
+        ctx.lineWidth = 2;
+        const shift = (((time * 42) % 28) * velSign + 28) % 28;
+        for (let py = rTop - 28 + shift; py < rBot + 28; py += 28) {
+          ctx.beginPath();
+          ctx.moveTo(cx - 8, py - velSign * 5);
+          ctx.lineTo(cx, py + velSign * 4);
+          ctx.lineTo(cx + 8, py - velSign * 5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Luminous amber-gold moving-barrier outline + hot gap-edge caps
+      ctx.shadowColor = strokeCol;
+      ctx.shadowBlur = 10 + beatPulse * 6;
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(rx + 1, rTop + 1, r.w - 2, r.h - 2);
+
+      ctx.shadowColor = capCol;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = capCol;
+      ctx.fillRect(rx, rTop, r.w, 4);
+      ctx.fillRect(rx, rBot - 4, r.w, 4);
+      ctx.restore();
+    }
   }
 
   private drawBlock(

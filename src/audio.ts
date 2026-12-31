@@ -202,6 +202,47 @@ const ORBIT_LEAD_4: Array<number | null> = [
   91, null, 94, 91, 93, null, 91, 89, 86, null, 89, 91, 94, null, 91, null,
 ];
 
+// ---------- TRACK 7: TRIAD OVERDRIVE (128 BPM, D Minor 3-Act Multi-Paradigm Anthem) ----------
+// Act I Runner (Zones 0–1): Dm -> Bb -> C -> Am
+const TRIAD_PROG_A = [
+  { root: 38, chord: [50, 53, 57, 62] }, // Dm
+  { root: 34, chord: [46, 50, 53, 58] }, // Bb
+  { root: 36, chord: [48, 52, 55, 60] }, // C
+  { root: 33, chord: [45, 48, 52, 57] }, // Am
+];
+
+// Act II Solar Flight (Zone 2): Gm -> Bb -> F -> C
+const TRIAD_PROG_B = [
+  { root: 43, chord: [55, 58, 62, 67] }, // Gm
+  { root: 34, chord: [46, 50, 53, 58] }, // Bb
+  { root: 41, chord: [53, 57, 60, 65] }, // F
+  { root: 36, chord: [48, 52, 55, 60] }, // C
+];
+
+// Act III Inverted Overdrive (Zones 3–4): Dm -> F -> Gm -> A
+const TRIAD_PROG_C = [
+  { root: 38, chord: [50, 53, 57, 62] }, // Dm
+  { root: 41, chord: [53, 57, 60, 65] }, // F
+  { root: 43, chord: [55, 58, 62, 67] }, // Gm
+  { root: 45, chord: [57, 61, 64, 69] }, // A
+];
+
+const TRIAD_ARP_ORDER = [0, 2, 3, 1, 0, 3, 2, 1, 2, 3, 0, 1, 3, 2, 1, 0];
+const TRIAD_BASS_STEPS = new Set([0, 2, 3, 6, 8, 10, 11, 14]);
+
+const TRIAD_LEAD_1: Array<number | null> = [
+  74, null, 77, null, 81, null, 79, null, 77, null, 74, null, 72, null, 74, null,
+];
+const TRIAD_LEAD_2: Array<number | null> = [
+  81, null, 84, null, 86, null, 84, 81, 79, null, 81, null, 77, null, 74, null,
+];
+const TRIAD_LEAD_3: Array<number | null> = [
+  86, null, 89, 86, 88, null, 86, 81, 84, null, 86, 89, 86, null, 81, null,
+];
+const TRIAD_LEAD_4: Array<number | null> = [
+  89, null, 93, 89, 91, null, 89, 86, 88, null, 89, 93, 98, null, 93, null,
+];
+
 export class CyberAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -556,47 +597,65 @@ export class CyberAudioEngine {
     const isPhase = this.musicTrack === 'phase-rift';
     const isFlux = this.musicTrack === 'flux-corridor';
     const isOrbit = this.musicTrack === 'orbital-ascent';
-    const prog = isOrbit
-      ? zoneIndex >= 2
-        ? ORBIT_PROG_B
-        : ORBIT_PROG_A
-      : isFlux
-        ? zoneIndex % 2 === 1
-          ? FLUX_PROG_B
-          : FLUX_PROG_A
-        : isPhase
-          ? zoneIndex === 2
-            ? PHASE_PROG_B
-            : PHASE_PROG_A
-          : isCryo
+    const isTriad = this.musicTrack === 'triad-overdrive';
+    const prog = isTriad
+      ? zoneIndex >= 3
+        ? TRIAD_PROG_C
+        : zoneIndex === 2
+          ? TRIAD_PROG_B
+          : TRIAD_PROG_A
+      : isOrbit
+        ? zoneIndex >= 2
+          ? ORBIT_PROG_B
+          : ORBIT_PROG_A
+        : isFlux
+          ? zoneIndex % 2 === 1
+            ? FLUX_PROG_B
+            : FLUX_PROG_A
+          : isPhase
             ? zoneIndex === 2
-              ? CRYO_PROG_B
-              : CRYO_PROG_A
-            : isSolar
-              ? zoneIndex === 1
-                ? SOLAR_PROG_B
-                : SOLAR_PROG_A
-              : zoneIndex === 3
-                ? PROG_B
-                : PROG_A;
+              ? PHASE_PROG_B
+              : PHASE_PROG_A
+            : isCryo
+              ? zoneIndex === 2
+                ? CRYO_PROG_B
+                : CRYO_PROG_A
+              : isSolar
+                ? zoneIndex === 1
+                  ? SOLAR_PROG_B
+                  : SOLAR_PROG_A
+                : zoneIndex === 3
+                  ? PROG_B
+                  : PROG_A;
     const chordObj = prog[bar % prog.length];
 
     // Pick actual song note (lead if present, otherwise arp) pitched slightly up for fast-rewind tape feel
     const arpIdx = (
-      isOrbit
-        ? ORBIT_ARP_ORDER
-        : isFlux
-          ? FLUX_ARP_ORDER
-          : isPhase
-            ? PHASE_ARP_ORDER
-            : isCryo
-              ? CRYO_ARP_ORDER
-              : isSolar
-                ? SOLAR_ARP_ORDER
-                : ARP_ORDER
+      isTriad
+        ? TRIAD_ARP_ORDER
+        : isOrbit
+          ? ORBIT_ARP_ORDER
+          : isFlux
+            ? FLUX_ARP_ORDER
+            : isPhase
+              ? PHASE_ARP_ORDER
+              : isCryo
+                ? CRYO_ARP_ORDER
+                : isSolar
+                  ? SOLAR_ARP_ORDER
+                  : ARP_ORDER
     )[stepInBar];
     let leadPattern: Array<number | null> | null = null;
-    if (isOrbit) {
+    if (isTriad) {
+      leadPattern =
+        zoneIndex <= 0
+          ? TRIAD_LEAD_1
+          : zoneIndex === 1
+            ? TRIAD_LEAD_2
+            : zoneIndex === 2
+              ? TRIAD_LEAD_3
+              : TRIAD_LEAD_4;
+    } else if (isOrbit) {
       leadPattern =
         zoneIndex === 0
           ? ORBIT_LEAD_1
@@ -754,6 +813,10 @@ export class CyberAudioEngine {
     }
     if (this.musicTrack === 'orbital-ascent') {
       this.scheduleOrbitalAscentStep(step, time, stepDur);
+      return;
+    }
+    if (this.musicTrack === 'triad-overdrive') {
+      this.scheduleTriadOverdriveStep(step, time, stepDur);
       return;
     }
 
@@ -1191,6 +1254,73 @@ export class CyberAudioEngine {
         stepDur * 16,
         0.045 + zoneIndex * 0.009,
       );
+    }
+  }
+
+  /**
+   * Level 7 distinct 3-act cyber-anthem: 128 BPM D minor Triad Overdrive.
+   * Shifts harmonic palette & energy cleanly across Act I Runner, Act II Solar Flight, and Act III Inverted Overdrive.
+   */
+  private scheduleTriadOverdriveStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(4, zoneIndex);
+
+    const prog = zoneIndex >= 3 ? TRIAD_PROG_C : zoneIndex === 2 ? TRIAD_PROG_B : TRIAD_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Punchy 4-on-the-floor kick (+ extra drive in Act III inverted flight)
+    if (stepInBar % 4 === 0 || (zoneIndex >= 3 && stepInBar === 14 && bar % 2 === 1)) {
+      this.triggerKick(time, zoneIndex >= 2 ? 0.56 : 0.5);
+    }
+
+    // 2. Crisp cyber snare on beats 2 & 4
+    if (bar >= 1 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 3 ? 0.31 : 0.24);
+    }
+
+    // 3. Driving 16th hi-hats
+    const openOffbeat = stepInBar % 4 === 2;
+    this.triggerHat(time, openOffbeat ? 0.13 : 0.045, openOffbeat ? 0.075 : 0.022);
+
+    // 4. Syncopated overdrive bassline
+    if (TRIAD_BASS_STEPS.has(stepInBar)) {
+      const jump = stepInBar === 3 || stepInBar === 11 || (zoneIndex >= 2 && stepInBar === 14);
+      const bassMidi = chordObj.root + (jump ? 12 : 0);
+      const cutoff = 1350 + zoneIndex * 190;
+      this.triggerBass(time, midiToFreq(bassMidi), stepDur * 1.0, cutoff);
+    }
+
+    // 5. Shimmering arpeggio (+1 octave brighter in Act III inverted flight)
+    const arpIdx = TRIAD_ARP_ORDER[stepInBar];
+    const arpOct = zoneIndex >= 3 ? 24 : 12;
+    this.triggerArp(time, midiToFreq(chordObj.chord[arpIdx] + arpOct), stepDur * 0.85, 0.12);
+
+    // 6. Three-movement lead hook
+    if (bar >= 2) {
+      const pattern =
+        zoneIndex === 0
+          ? TRIAD_LEAD_1
+          : zoneIndex === 1
+            ? TRIAD_LEAD_2
+            : zoneIndex === 2
+              ? TRIAD_LEAD_3
+              : TRIAD_LEAD_4;
+      const leadMidi = pattern[stepInBar];
+      if (leadMidi !== null) {
+        const lift = bar % 4 === 3 && stepInBar >= 10 ? 2 : 0;
+        this.triggerLead(time, midiToFreq(leadMidi + lift), stepDur * 1.85, zoneIndex >= 3 ? 0.155 : 0.13);
+      }
+    }
+
+    // 7. Atmospheric pad chord every 2 bars
+    if (stepInBar === 0 && bar % 2 === 0) {
+      this.triggerPadChord(time, [chordObj.chord[0] + 12, chordObj.chord[2] + 12], stepDur * 16, 0.052);
     }
   }
 
