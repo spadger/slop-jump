@@ -22,9 +22,33 @@ const LEVEL_2_FLIGHT_CONFIG: FlightPhysicsConfig = {
 function buildLevel2(): LevelDefinition {
   const b = new LevelBuilder(BPM, SPEED);
 
+  /**
+   * Closely spaced sequence of block-pair ribs whose openings climb and dip to
+   * form a smooth undulating forge tunnel.
+   */
+  const undulatingTunnel = (
+    startBar: number,
+    startBeat: number,
+    gapBottoms: number[],
+    gapHeightTiles: number,
+    stepBeats = 0.62,
+    ribWidthTiles = 1.65,
+  ) => {
+    for (let i = 0; i < gapBottoms.length; i++) {
+      b.flightGate(
+        startBar,
+        startBeat + i * stepBeats,
+        gapBottoms[i],
+        gapHeightTiles,
+        CEILING_TILES,
+        ribWidthTiles,
+      );
+    }
+  };
+
   // =========================================================================
   // ZONE 1: SMELTER APPROACH (Bars 0–10 | 0:00 – 0:20)
-  // 3-second open hover runway, then bold high-to-low introductory pillars & gates
+  // 3-second open hover runway, bold high/low gates, then rising/cresting tunnel 1
   // =========================================================================
   b.floorPillar(1, 2, 3.6);
   b.ceilingPillar(2, 2, 4.4, CEILING_TILES);
@@ -32,45 +56,39 @@ function buildLevel2(): LevelDefinition {
   b.flightGate(4, 0, 0.85, 4.2, CEILING_TILES); // very low floor-skimming gate
   b.flightGate(5, 0, 6.1, 4.1, CEILING_TILES);  // big climb to very high ceiling gate
   b.ceilingPillar(6, 0, 5.2, CEILING_TILES);
-  b.flightGate(6, 3, 0.75, 4.1, CEILING_TILES); // deep dive to very low gate
-  b.flightGate(7, 3, 6.25, 4.0, CEILING_TILES); // steep rise back to very high gate
-  b.floatingIsland(8, 2, 4.5, 2.5, 2.1);
-  b.flightGate(9, 1, 0.9, 4.0, CEILING_TILES);  // drop low exiting Zone 1
+
+  // Tunnel 1: 7 closely spaced ribs arching smoothly low -> high -> mid (Bars 6.75–8.6)
+  undulatingTunnel(6, 3, [1.6, 2.4, 3.4, 4.5, 5.4, 4.6, 3.6], 3.75);
+
+  b.flightGate(9, 2, 0.9, 4.0, CEILING_TILES);  // drop low exiting Zone 1
 
   // =========================================================================
   // ZONE 2: PLASMA CONDUIT (Bars 10–20 | 0:20 – 0:40)
-  // Sweeping high/low altitude swings across the full 11-tile corridor + islands
+  // Sweeping high/low gates, staggered islands, and S-wave tunnel 2
   // =========================================================================
-  b.flightGate(10, 1, 6.3, 3.9, CEILING_TILES);  // soaring high gate
-  b.floorPillar(11, 0, 5.4);
-  b.flightGate(11, 3, 0.7, 3.9, CEILING_TILES);  // plunging low gate
-  b.ceilingPillar(12, 2, 5.4, CEILING_TILES);
-  b.flightGate(13, 1, 6.4, 3.85, CEILING_TILES); // high ridge gate
+  b.flightGate(10, 2, 6.3, 3.9, CEILING_TILES);  // soaring high gate
+  b.floorPillar(11, 1, 5.4);
+  b.flightGate(12, 0, 0.7, 3.9, CEILING_TILES);  // plunging low gate
+  b.ceilingPillar(12, 3, 5.4, CEILING_TILES);
+  b.flightGate(13, 2, 6.4, 3.85, CEILING_TILES); // high ridge gate
 
-  // Staggered floating forge monoliths forcing a crisp high/low choice
-  b.floatingIsland(14, 0, 6.2, 2.6, 2.1);
-  b.floatingIsland(14, 3, 1.8, 2.4, 2.1);
+  // Tunnel 2: 8 closely spaced ribs forming a dipping S-wave conduit (Bars 14.75–16.9)
+  undulatingTunnel(14, 3, [4.8, 3.8, 2.7, 1.7, 1.5, 2.5, 3.7, 4.9], 3.65);
 
-  b.flightGate(15, 3, 6.35, 3.75, CEILING_TILES); // high gate after low island
-  b.flightGate(16, 3, 0.75, 3.75, CEILING_TILES); // dive all the way to the molten floor
-  b.floorPillar(17, 2, 5.6);
-  b.ceilingPillar(18, 1, 5.5, CEILING_TILES);
-  b.flightGate(18, 3, 0.85, 3.75, CEILING_TILES); // low floor skimmer
-  b.flightGate(19, 3, 6.45, 3.75, CEILING_TILES); // rocket up to ceiling gate
+  b.floorPillar(17, 3, 5.2);
+  b.flightGate(18, 2, 0.85, 3.75, CEILING_TILES); // low floor skimmer
+  b.flightGate(19, 2, 6.45, 3.75, CEILING_TILES); // rocket up to ceiling gate
 
   // =========================================================================
   // ZONE 3: SOLAR CORE (Bars 20–30 | 0:40 – 1:00)
-  // Dramatic high/low weaves, stepped high/low conduit chambers & finish glide
+  // Dramatic high/low weaves, 9-rib roller-coaster tunnel 3 & finish glide
   // =========================================================================
-  b.flightGate(20, 3, 0.75, 3.75, CEILING_TILES); // plunge low
-  b.flightGate(21, 3, 6.5, 3.65, CEILING_TILES);  // surge high
-  b.floorPillar(22, 1, 5.2);
-  b.flightGate(22, 3, 0.7, 3.65, CEILING_TILES);  // deep low gate
-  b.ceilingPillar(23, 2, 5.3, CEILING_TILES);
+  b.flightGate(20, 2, 0.75, 3.75, CEILING_TILES); // plunge low
+  b.flightGate(21, 2, 6.5, 3.65, CEILING_TILES);  // surge high
+  b.floorPillar(22, 1, 5.0);
 
-  // Stepped plasma conduit tunnel: very low entry chamber -> very high exit chamber
-  b.flightGate(24, 0, 1.0, 3.75, CEILING_TILES, 3.4);
-  b.flightGate(25, 1, 6.2, 3.75, CEILING_TILES, 3.4);
+  // Tunnel 3: 9 closely spaced ribs sweeping low -> high crest -> deep dive (Bars 23.0–25.5)
+  undulatingTunnel(23, 0, [1.6, 2.6, 3.7, 4.8, 5.6, 4.8, 3.7, 2.5, 1.5], 3.55);
 
   // Staggered extreme islands & final high/low punch into the Finish Portal
   b.floatingIsland(26, 2, 6.8, 2.3, 2.0);
