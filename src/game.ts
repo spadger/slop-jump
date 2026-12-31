@@ -6,6 +6,7 @@ import {
   getLevelById,
   getNextLevel,
 } from './levels';
+import { DEFAULT_MAX_LIVES } from './levels/builder';
 import { ParticlePool } from './particles';
 import { GameRenderer } from './renderer';
 import { loadSaveData, persistSaveData } from './storage';
@@ -82,7 +83,7 @@ export class PulseVectorGame {
   private screen: GameScreen = 'welcome';
 
   private player: PlayerState;
-  private lives = 4;
+  private lives = DEFAULT_MAX_LIVES;
   private activeCheckpointIndex = -1;
   private respawnTimer = 0;
   private pendingFullReset = false;
@@ -411,12 +412,37 @@ export class PulseVectorGame {
       sig,
     );
 
-    // Pointer / Touch jump on canvas
+    // Pointer / Touch jump on canvas (mobile/tablet tap on the FPS meter drops a debug checkpoint)
     this.canvas.addEventListener(
       'pointerdown',
       (e) => {
         if (this.screen !== 'playing' && this.screen !== 'respawning') return;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+        const isMobileOrTablet =
+          e.pointerType === 'touch' ||
+          e.pointerType === 'pen' ||
+          navigator.maxTouchPoints > 0 ||
+          window.matchMedia('(pointer: coarse)').matches;
+        if (isMobileOrTablet && this.screen === 'playing') {
+          const rect = this.canvas.getBoundingClientRect();
+          const px = e.clientX - rect.left;
+          const py = e.clientY - rect.top;
+          const box = this.renderer.getFpsMeterBounds();
+          const pad = 12;
+          if (
+            px >= box.x - pad &&
+            px <= box.x + box.w + pad &&
+            py >= box.y - pad &&
+            py <= box.y + box.h + pad
+          ) {
+            e.preventDefault();
+            this.audio.unlock();
+            this.placeDebugCheckpoint();
+            return;
+          }
+        }
+
         e.preventDefault();
         this.audio.unlock();
         this.jumpJustPressed = true;

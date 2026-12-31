@@ -1,5 +1,5 @@
 import type { LevelDefinition, ZoneTheme } from '../types';
-import { LevelBuilder } from './builder';
+import { DEFAULT_MAX_LIVES, LevelBuilder } from './builder';
 
 const BPM = 128;
 const SPEED = 420; // px/sec (~9.55 tiles/sec)
@@ -209,7 +209,7 @@ function buildLevel1(): LevelDefinition {
     speed: SPEED,
     durationSeconds: DURATION_SECONDS,
     lengthPx: LENGTH_PX,
-    maxLives: 4,
+    maxLives: DEFAULT_MAX_LIVES,
     checkpoints,
     zones,
     obstacles,

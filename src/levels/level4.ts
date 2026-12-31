@@ -1,5 +1,5 @@
 import type { FlightPhysicsConfig, LevelDefinition, ZoneTheme } from '../types';
-import { LevelBuilder, TILE } from './builder';
+import { DEFAULT_MAX_LIVES, LevelBuilder, TILE } from './builder';
 
 const BPM = 132;
 const SPEED = 390; // px/sec — crisp, readable pace for tap-to-flip gravity arcs
@@ -172,7 +172,7 @@ function buildLevel4(): LevelDefinition {
     speed: SPEED,
     durationSeconds: DURATION_SECONDS,
     lengthPx: LENGTH_PX,
-    maxLives: 4,
+    maxLives: DEFAULT_MAX_LIVES,
     checkpoints: built.checkpoints, // CP 1 (Hard Split 1), CP 2 (Midpoint), CP 3 (Hard Split 2)
     zones,
     obstacles: built.obstacles,

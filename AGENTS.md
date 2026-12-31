@@ -20,7 +20,7 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 - `index.html` — Single-canvas shell, top HUD progress bar, welcome screen, pause modal, and level-complete screen.
 - `src/base.css` & `src/style.css` — Base reset and cyber-neon design tokens (`Cabinet Grotesk` display + `Satoshi` UI via Fontshare, 4 px spacing scale, fluid `clamp()` type scale).
 - `src/types.ts` — Core TypeScript types (`LevelDefinition`, `Obstacle`, `Checkpoint`, `ZoneTheme`, `PlayerState`, `SaveData`).
-- `src/game.ts` — Fixed-timestep (`1/120` s) physics engine, collision resolution, 4-checkpoint & 4-lives state machine, HUD/screen bindings, and deterministic test hooks.
+- `src/game.ts` — Fixed-timestep (`1/120` s) physics engine, collision resolution, checkpoint & 6-lives state machine, HUD/screen bindings, and deterministic test hooks.
 - `src/renderer.ts` — HiDPI 2D Canvas renderer (parallax skyline, beat-reactive synthwave floor grid, obstacles, checkpoints, finish portal, cube trail, compact FPS overlay).
 - `src/audio.ts` — Procedural Web Audio API 128 BPM cyber-synth sequencer + SFX engine. Musical sections align to the active level's `zoneStartBars`.
 - `src/particles.ts` — Object-pooled particle system (600 slots, squares/rings/velocity-sparks/4-point stars, zero GC churn in hot loop).
@@ -37,16 +37,16 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 
 1. **Multi-level architecture:** Levels register in `LEVELS` (`src/levels/index.ts`). Currently ships with Level 1; adding a new `LevelDefinition` automatically wires it into level select, unlock gating, and saves.
 2. **4 checkpoints per level:** Evenly placed across the run (Level 1: Bars 9, 19, 29, 39 out of 48). Each checkpoint keeps clean flat approach and respawn runway.
-3. **4 lives per level & animated checkpoint rewind:**
+3. **6 lives per level by default & animated checkpoint rewind:**
    - Hitting an obstacle decrements `lives` by 1 and triggers a 3-phase respawn sequence (`impact` 0.28 s → `rewinding` → `hold` 1.0 s):
      - **Fast scroll-back (`rewinding`):** Smoothly scrolls the cube and camera directly back to the destination (`last passed checkpoint` if `lives > 0`, or `x = 0` if `lives === 0`) without recording journey history, at ~2,800 px/s capped strictly at **4.0 seconds max**, with backwards cyber-synth scrub audio (`audio.startRewindMusic`) and live progress-bar scrubbing. On a 0-lives full reset, passed checkpoints visibly deactivate as the cube scrolls back past them.
-     - **Checkpoint hold (`hold`):** Once the sprite reaches the destination checkpoint (or start), backwards audio stops, all 4 lives restore if it was a 0-lives reset, and the player pauses stationary for **1.0 second** with a shrinking ready ring before resuming forward motion and synced music.
+     - **Checkpoint hold (`hold`):** Once the sprite reaches the destination checkpoint (or start), backwards audio stops, all 6 lives restore if it was a 0-lives reset, and the player pauses stationary for **1.0 second** with a shrinking ready ring before resuming forward motion and synced music.
 4. **Welcome screen & controls:**
    - Shows audio mute toggle and lets the player choose any completed level plus the current unlocked level.
    - Jump: `Space`, `ArrowUp`, `W`, Left-Click, or Touch (holding auto-jumps on landing).
    - Mute / unmute anywhere: `M` key or HUD / welcome / pause mute button.
    - Pause: `Esc` or `P`. Fullscreen toggle: `F`.
-   - Debug playtest checkpoint: press `1` during active gameplay (`screen === 'playing'`) to place a single distinct amber-gold debug checkpoint (`DBG`, dashed beam + circular reticle + circular gold HUD dot) at the player's current `(x, y)` position, replacing any previous debug checkpoint. Press `2` (during gameplay or respawn/hold) to shift any deployed `DBG` checkpoint back by 0.5 seconds (`speed * 0.5` px, clamped to `x >= 0`). It always takes priority over all normal checkpoints and persists even when all 4 lives are lost (restoring all 4 lives at `DBG` so you can keep playtesting without rerunning from the start).
+   - Debug playtest checkpoint: press `1` during active gameplay (`screen === 'playing'`) — or tap/click the bottom-left FPS meter on mobile and tablet — to place a single distinct amber-gold debug checkpoint (`DBG`, dashed beam + circular reticle + circular gold HUD dot) at the player's current `(x, y)` position, replacing any previous debug checkpoint. Press `2` (during gameplay or respawn/hold) to shift any deployed `DBG` checkpoint back by 0.5 seconds (`speed * 0.5` px, clamped to `x >= 0`). It always takes priority over all normal checkpoints and persists even when all 6 lives are lost (restoring all 6 lives at `DBG` so you can keep playtesting without rerunning from the start).
 5. **Top progress bar:** Displays percentage, elapsed / total time, and 4 checkpoint diamond markers that light up when passed.
 6. **Progress persistence & 3-act finish spectacle:** Crossing the Finish Portal saves completion immediately and plays a 2.35-second 3-act warp spectacle (full-viewport hyperspace warp star-streaks, accelerating multi-ghost cube spiral into the portal core, 24 rotating volumetric prism light-beams, 5 counter-rotating energy rings, full-screen supernova shockwaves + star/spark firework barrages, and a glowing `WARP COMPLETE` emblem) with a synced riser-to-supernova audio fanfare before opening the Victory screen. Saves `completedLevels`, `currentLevelId`, `bestProgress`, `bestLivesLeft`, and `muted` to `localStorage`.
 

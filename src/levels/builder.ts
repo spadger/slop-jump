@@ -1,6 +1,7 @@
 import type { Checkpoint, Obstacle, RouteMarker } from '../types';
 
 export const TILE = 44;
+export const DEFAULT_MAX_LIVES = 6;
 
 export class LevelBuilder {
   private nextId = 1;

@@ -1,5 +1,5 @@
 import type { FlightPhysicsConfig, LevelDefinition, ZoneTheme } from '../types';
-import { LevelBuilder, TILE } from './builder';
+import { DEFAULT_MAX_LIVES, LevelBuilder, TILE } from './builder';
 
 const BPM = 136;
 const SPEED = 400; // px/sec — crisp high-altitude inverted flight pace
@@ -184,7 +184,7 @@ function buildLevel3(): LevelDefinition {
     speed: SPEED,
     durationSeconds: DURATION_SECONDS,
     lengthPx: LENGTH_PX,
-    maxLives: 4,
+    maxLives: DEFAULT_MAX_LIVES,
     checkpoints: built.checkpoints, // 3 optional checkpoints gated behind the hard split routes
     zones,
     obstacles: built.obstacles,

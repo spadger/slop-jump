@@ -1,5 +1,5 @@
 import type { FlightPhysicsConfig, LevelDefinition, ZoneTheme } from '../types';
-import { LevelBuilder, TILE } from './builder';
+import { DEFAULT_MAX_LIVES, LevelBuilder, TILE } from './builder';
 
 const BPM = 120;
 const SPEED = 380; // px/sec — readable flight pace
@@ -116,7 +116,7 @@ function buildLevel2(): LevelDefinition {
     speed: SPEED,
     durationSeconds: DURATION_SECONDS,
     lengthPx: LENGTH_PX,
-    maxLives: 4,
+    maxLives: DEFAULT_MAX_LIVES,
     checkpoints: [], // 0 checkpoints by design for this 1-minute flight level
     zones,
     obstacles: built.obstacles,

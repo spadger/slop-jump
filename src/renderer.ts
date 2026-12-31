@@ -2356,12 +2356,15 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  private drawDebugOverlay(ctx: CanvasRenderingContext2D, h: number, fps: number, frameTimeMs: number): void {
+  getFpsMeterBounds(): { x: number; y: number; w: number; h: number } {
+    const w = 158;
+    const h = 24;
+    return { x: 10, y: this.height - h - 10, w, h };
+  }
+
+  private drawDebugOverlay(ctx: CanvasRenderingContext2D, _h: number, fps: number, frameTimeMs: number): void {
     ctx.save();
-    const boxW = 158;
-    const boxH = 24;
-    const x = 10;
-    const y = h - boxH - 10;
+    const { x, y, w: boxW, h: boxH } = this.getFpsMeterBounds();
     ctx.fillStyle = 'rgba(6, 9, 22, 0.72)';
     ctx.strokeStyle = 'rgba(120, 210, 255, 0.2)';
     ctx.lineWidth = 1;
