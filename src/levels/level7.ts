@@ -97,74 +97,117 @@ function buildLevel7(): LevelDefinition {
   // =========================================================================
 
   // --- Act IA (Bars 0–16 | 0:00 – 0:30) ---
-  b.spikes(2, 0, 1);
-  b.spikes(3, 1, 2);
-  b.block(4, 2, 3, 1, 0);
-  b.spikes(5, 3, 2);
+  b.spikes(1, 0.5, 1);
+  b.spikes(1, 2.5, 2);
+  b.saw(2, 0.5, 0);
+  b.spikes(2, 2.5, 1);
 
-  // Clean 3-ledge hold-to-climb ramp (atomic spacing!)
-  b.holdRamp(7, 0, 3);
+  // 2-step stepping blocks with spikes underneath
+  b.block(3, 0.5, 4, 1, 0);
+  b.block(3, 1.9, 4, 1, 1);
+  b.spikes(3, 1.9, 4, 0);
+  b.spikes(4, 1.2, 2);
 
-  // Standalone unassisted 3-spike jump
-  b.spikes(9, 2, 3);
+  // 3-ledge single-tile hold-to-climb ramp (atomic spacing!)
+  b.holdRamp(4, 3.2, 3);
 
-  // Pad-launch skybridge
-  b.skybridge(11, 0, 5);
+  // Brisk post-ramp hops into Act IA standalone unassisted 3-spike jump
+  b.spikes(6, 1.6, 1);
+  b.saw(6, 3.5, 0);
+  b.spikes(7, 1.6, 3);
 
-  // Double trap-pad pair beneath spiked ceiling (clear both pads in one jump)
-  b.padTrapPair(13, 2);
+  // Pad-launch skybridge -> single trap launch pad -> saw
+  b.skybridge(8, 1.2, 6);
+  b.padTrap(9, 2.8);
+  b.spikes(10, 1.2, 2);
+  b.saw(10, 3.2, 0);
 
-  // Clean flat runway into CP 1 at Bar 16 (0:30)
+  // Mid-air orb gap -> double spikes -> double trap-pad pair -> stepping block
+  b.orbGap(11, 1.4);
+  b.spikes(12, 3.2, 2);
+  b.padTrapPair(13, 1.8);
+  b.block(14, 1.4, 4, 1, 0);
+  b.spikes(14, 3.4, 2);
+  // Clean flat runway around CP 1 at Bar 16 (0:30)
 
   // --- Act IB (Bars 16–32 | 0:30 – 1:00) ---
-  b.spikes(17, 1, 2);
-  b.orbGap(18, 2);
+  b.spikes(16, 2.6, 2);
+  b.saw(17, 0.6, 0);
+  b.spikes(17, 2.4, 2);
 
   // 4-ledge hold-to-climb ramp
-  b.holdRamp(21, 0, 4);
+  b.holdRamp(18, 0.8, 4);
+  b.spikes(20, 0.4, 1);
+  b.saw(20, 2.2, 0);
 
-  // Second standalone unassisted 3-spike jump
-  b.spikes(24, 0, 3);
+  // Timed 3-pad trap sequence (340 px spacing — must time every jump!)
+  b.padTrapSequence(21, 0.4, 3, 340);
+  b.spikes(22, 2.6, 2);
 
-  // Timed 3-pad trap sequence (340 px spacing — must time each jump)
-  b.padTrapSequence(25, 2, 3, 340);
+  // Second orb gap into Act IB standalone unassisted 3-spike jump
+  b.orbGap(23, 0.6);
+  b.spikes(24, 2.8, 3);
 
-  // Final runner skybridge + crisp 2-spike closer into the 1:00 Flight Portal at Bar 32!
-  b.skybridge(28, 2, 5);
-  b.spikes(30, 1, 2);
+  // 2-step stepping blocks -> saw -> second 4-ledge hold-to-climb ramp
+  b.block(25, 2.0, 4, 1, 0);
+  b.block(25, 3.4, 4, 1, 1);
+  b.spikes(25, 3.4, 4, 0);
+  b.saw(26, 2.2, 0);
+  b.holdRamp(27, 0.6, 4);
+
+  // Double trap-pad pair -> skybridge -> crisp 2-spike closer into 1:00 Flight Portal at Bar 32!
+  b.padTrapPair(29, 0.2);
+  b.skybridge(29, 3.2, 5);
+  b.spikes(31, 0.4, 2);
 
   // =========================================================================
   // ACT II: NORMAL-GRAVITY FLIGHT + MOVING OBSTACLES (Bars 32–48 | 1:00 – 1:30)
   // =========================================================================
-  // Clean 3-second flight ignition runway after Bar 32 (x = 25,200), then moving gates & blocks!
-  b.flightGate(33, 2, 3.6, 4.2, CEILING_TILES, 1.5);             // steady intro gate
-  movingGate(34, 3, 4.0, 1.2, 5.6, 1.45, 0.2);                   // gentle gliding gate
-  movingBlock(36, 0, 1.2, 7.6, 2.2, 2.0, 1.85, 1.1);             // bobbing forge core
-  movingGate(37, 1, 3.9, 1.0, 5.8, 1.65, 2.4);                   // deeper gliding gate
-  b.flightGate(38, 2, 5.6, 3.8, CEILING_TILES, 1.5);             // high static anchor
-  movingGate(39, 3, 3.85, 1.0, 5.9, 1.85, 0.8);                  // opposing phase pair #1
-  movingGate(41, 0, 3.85, 1.0, 5.9, 1.85, 3.9);                  // opposing phase pair #2
-  movingBlock(42, 1, 1.0, 7.8, 2.4, 2.0, 2.1, 2.0);              // faster bobbing monolith
-  movingGate(43, 2, 3.8, 1.1, 5.9, 2.0, 1.5);                    // brisk gliding gate
-  b.flightGate(44, 3, 2.2, 3.9, CEILING_TILES, 1.5);             // low static anchor
-  movingGate(46, 0, 3.9, 1.2, 5.7, 1.7, 4.2);                    // final Act II moving gate
-  // Clean 1.5-bar approach into 2.0-second Gravity-Flip Boundary centred at Bar 48 (1:30)!
+  // Clean 1.0 s launch grace after Bar 32 (x = 25,200), then 19 tightly paced flight hazards!
+  b.flightGate(33, 0.0, 3.6, 4.1, CEILING_TILES, 1.4);           // steady launch gate
+  movingGate(33, 3.2, 3.9, 1.2, 5.7, 1.55, 0.2);                 // gliding gate #1
+  movingBlock(34, 2.4, 1.2, 7.6, 2.0, 2.0, 1.85, 1.1);           // bobbing forge core
+  movingGate(35, 1.6, 3.8, 1.0, 5.9, 1.75, 2.6);                 // counter-phase pair #1
+  movingGate(36, 0.8, 3.8, 1.0, 5.9, 1.75, 5.7);                 // counter-phase pair #2
+  movingBlock(37, 0.0, 1.0, 4.5, 2.0, 2.0, 2.1, 0.5);            // low bobber
+  movingBlock(37, 2.2, 4.8, 8.0, 2.0, 2.0, 2.1, 3.6);            // staggered high bobber
+  b.flightGate(38, 0.8, 5.8, 3.6, CEILING_TILES, 1.4);           // high static anchor
+  movingGate(39, 0.0, 3.7, 1.0, 6.0, 1.9, 0.8);                  // 3-gate wave trio #1
+  movingGate(39, 3.0, 3.7, 1.0, 6.0, 1.9, 2.2);                  // 3-gate wave trio #2
+  movingGate(40, 2.0, 3.7, 1.0, 6.0, 1.9, 3.6);                  // 3-gate wave trio #3
+  movingBlock(41, 1.4, 1.1, 7.8, 2.2, 2.0, 2.2, 2.0);            // fast bobbing monolith
+  movingGate(42, 0.4, 3.75, 1.0, 6.0, 2.05, 1.5);                // brisk gliding gate
+  movingBlock(42, 3.4, 1.2, 7.7, 2.0, 2.0, 2.3, 4.7);            // agile bobbing core
+  b.flightGate(43, 2.4, 1.8, 3.7, CEILING_TILES, 1.4);           // low static anchor
+  movingGate(44, 1.4, 3.7, 1.1, 5.9, 1.95, 0.4);                 // sweeping gate
+  movingBlock(45, 0.4, 1.4, 7.4, 2.0, 2.0, 2.1, 3.1);            // oscillating shuttle
+  movingGate(45, 3.4, 3.8, 1.2, 5.8, 1.8, 4.2);                  // late Act II gate #1
+  movingGate(46, 2.4, 3.85, 1.3, 5.6, 1.7, 1.3);                 // final Act II moving gate
+  // Clean approach into 2.0-second Gravity-Flip Boundary centred at Bar 48 (1:30)!
 
   // =========================================================================
   // ACT III: INVERTED-GRAVITY FLIGHT + MOVING OBSTACLES (Bars 48–64 | 1:30 – 2:00)
   // =========================================================================
-  // Clean recovery runway after Boundary midpoint (Bar 48, 1:30)
-  b.flightGate(49, 2, 3.5, 4.0, CEILING_TILES, 1.5);             // inverted warm-up gate
-  movingGate(50, 3, 3.9, 1.1, 5.8, 1.65, 0.6);                   // inverted gliding gate
-  movingBlock(52, 0, 1.2, 7.7, 2.2, 2.0, 2.0, 2.5);              // inverted bobbing core
-  movingGate(53, 1, 3.8, 1.0, 5.9, 1.9, 3.1);                    // sweeping inverted gate
-  movingGate(54, 2, 3.8, 1.0, 5.9, 1.9, 0.0);                    // counter-phase gate before CP 4
+  // Clean recovery after Boundary midpoint (Bar 48, 1:30), then 18 inverted moving hazards!
+  b.flightGate(49, 0.4, 3.5, 3.9, CEILING_TILES, 1.4);           // inverted warm-up gate
+  movingGate(49, 3.4, 3.8, 1.1, 5.9, 1.75, 0.6);                 // inverted gliding gate #1
+  movingBlock(50, 2.4, 1.2, 7.7, 2.0, 2.0, 2.05, 2.5);           // inverted bobbing core
+  movingGate(51, 1.4, 3.7, 1.0, 6.0, 1.95, 3.1);                 // counter-phase pair #1
+  movingGate(52, 0.4, 3.7, 1.0, 6.0, 1.95, 0.0);                 // counter-phase pair #2
+  movingBlock(52, 3.4, 1.0, 4.6, 2.0, 2.0, 2.2, 1.2);            // low inverted bobber
+  movingBlock(53, 1.8, 4.7, 8.0, 2.0, 2.0, 2.2, 4.3);            // high inverted bobber
+  movingGate(54, 0.8, 3.7, 1.1, 5.9, 2.05, 1.8);                 // brisk inverted gate #1
+  movingGate(54, 3.8, 3.75, 1.1, 5.9, 1.9, 4.9);                 // brisk inverted gate #2 before CP 4
   // Clean runway across CP 4 at Bar 56 (1:45)!
-  movingBlock(57, 1, 1.0, 7.8, 2.4, 2.0, 2.2, 0.9);              // climax bobbing core
-  movingGate(58, 2, 3.75, 1.0, 6.0, 2.1, 1.7);                   // fast inverted gate #1
-  movingGate(59, 3, 3.75, 1.0, 6.0, 2.1, 4.8);                   // fast inverted gate #2
-  movingBlock(61, 0, 1.1, 7.7, 2.2, 2.0, 2.35, 3.3);             // final bobbing barrier
-  movingGate(62, 1, 3.85, 1.2, 5.8, 1.95, 2.1);                  // final moving gate -> Finish Portal!
+  movingBlock(56, 3.0, 1.0, 7.8, 2.2, 2.0, 2.2, 0.9);            // climax bobbing core
+  movingGate(57, 2.0, 3.65, 1.0, 6.0, 2.1, 1.4);                 // climax 3-gate wave trio #1
+  movingGate(58, 1.0, 3.65, 1.0, 6.0, 2.1, 2.8);                 // climax 3-gate wave trio #2
+  movingGate(59, 0.0, 3.65, 1.0, 6.0, 2.1, 4.2);                 // climax 3-gate wave trio #3
+  movingBlock(59, 3.2, 1.1, 7.7, 2.0, 2.0, 2.35, 3.3);           // agile bobbing barrier
+  b.flightGate(60, 2.2, 5.8, 3.6, CEILING_TILES, 1.4);           // high inverted static anchor
+  movingGate(61, 1.2, 3.65, 1.0, 6.0, 2.15, 0.7);                // fast final gate #1
+  movingBlock(62, 0.2, 1.3, 7.5, 2.0, 2.0, 2.3, 2.9);            // final bobbing shuttle
+  movingGate(62, 3.2, 3.75, 1.2, 5.8, 1.95, 2.1);                // final moving gate -> Finish Portal!
 
   const built = b.build();
   const obstacles = [...built.obstacles, ...movingObstacles].sort((a, bObs) => a.x - bObs.x);

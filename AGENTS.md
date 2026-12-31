@@ -131,10 +131,10 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 
 - **File:** `src/levels/level7.ts` (`07 // TRIAD OVERDRIVE`)
 - **Mode / Theme / Track:** Multi-paradigm via `modeSegments` (`runner` → `flight`) + `gravityBoundaries` · `triad-overdrive` (cyber-cyan/violet Runner → solar-gold Flight → hyper-crimson/mint Inverted Flight) · 128 BPM D-minor 3-movement cyber anthem (`triad-overdrive`)
-- **Duration & 3 Acts:** Exactly `120.0` seconds (`64` bars at 128 BPM, `50,400` px at `420` px/s):
-  1. **Act I (`0:00 – 1:00`, Bars 0–32):** Normal ground-jumping Runner mode featuring spikes, blocks, 3- and 4-ledge `holdRamp`s, two standalone 3-spike jumps, `orbGap`, `skybridge`s, `padTrapPair`, and a timed 3-pad `padTrapSequence`.
-  2. **Act II (`1:00 – 1:30`, Bars 32–48):** Normal-gravity hold-to-thrust Flight mode (`+1`) entered via a glowing `FLIGHT MODE · HOLD SPACE` portal with automatic upward launch lift and 1.0 s floor-tooth grace, featuring 8 moving vertical obstacles (`oscillate-gate` gliding gaps & `oscillate-block` bobbing reactor cores) with dashed guide tracks & motion chevrons.
-  3. **Act III (`1:30 – 2:00`, Bars 48–64):** Reverse-gravity hold-to-thrust Flight mode (`-1`) entered via a clear 2.0-second Gravity-Flip Boundary (with immediate midpoint flip + 540° / 250 ms sprite spin), featuring 9 moving vertical obstacles into the 3-act Finish Portal.
+- **Duration & 3 Acts:** Exactly `120.0` seconds (`64` bars at 128 BPM, `50,400` px at `420` px/s, `216` total obstacle entities):
+  1. **Act I (`0:00 – 1:00`, Bars 0–32):** Normal ground-jumping Runner mode (`174` entities) featuring spikes, 6 saws, 2 two-step stepping-block combos, 3 hold-to-climb ramps (3-, 4-, and 4-ledge), two standalone 3-spike jumps, 2 `orbGap`s, 2 `skybridge`s, 1 `padTrap`, 2 `padTrapPair`s, and a timed 3-pad `padTrapSequence`.
+  2. **Act II (`1:00 – 1:30`, Bars 32–48):** Normal-gravity hold-to-thrust Flight mode (`+1`) entered via a glowing `FLIGHT MODE · HOLD SPACE` portal with automatic upward launch lift and 1.0 s floor-tooth grace, featuring 19 tightly spaced hazards (`16` moving `oscillate-gate` gliding gaps, 3-gate wave trios, staggered `oscillate-block` bobbing cores + 3 static anchors) with dashed guide tracks & motion chevrons.
+  3. **Act III (`1:30 – 2:00`, Bars 48–64):** Reverse-gravity hold-to-thrust Flight mode (`-1`) entered via a clear 2.0-second Gravity-Flip Boundary (with immediate midpoint flip + 540° / 250 ms sprite spin), featuring 18 tightly spaced inverted hazards (`16` moving obstacles including a climax 3-gate wave trio and staggered bobbers + 2 static anchors) into the 3-act Finish Portal.
 - **Checkpoints:** 4 checkpoints at `0:30` (Act I mid), `1:00` (Flight Mode portal), `1:30` (Gravity-Flip boundary), and `1:45` (Act III mid).
 
 ## Planned Future Flight Mechanics (Backlog — Do Not Implement Until Asked)
