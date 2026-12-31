@@ -367,7 +367,22 @@ export class PulseVectorGame {
     return this.getFlightConfig().spawnY;
   }
 
+  private getClimbLateralGravityAtX(x: number): 1 | -1 {
+    const cfg = this.level.climbConfig;
+    const initDir: 1 | -1 = cfg?.initialLateralGravityDir ?? -1;
+    const periodSec = cfg?.lateralGravityPeriodSec;
+    if (!cfg?.lateralGravityAccel || !periodSec || periodSec <= 0) {
+      return initDir;
+    }
+    const periodPx = this.level.speed * periodSec;
+    const sector = Math.floor(Math.max(0, x) / periodPx);
+    return sector % 2 === 0 ? initDir : ((initDir * -1) as 1 | -1);
+  }
+
   private getExpectedGravityAtX(x: number): 1 | -1 {
+    if (this.level.mode === 'climb' && this.level.climbConfig?.lateralGravityAccel) {
+      return this.getClimbLateralGravityAtX(x);
+    }
     let dir: 1 | -1 = this.level.flightConfig?.gravityDirection ?? 1;
     const boundaries = this.level.gravityBoundaries;
     if (boundaries) {
@@ -381,6 +396,10 @@ export class PulseVectorGame {
   }
 
   private getSpawnGravityDirection(checkpointIndex = -1): 1 | -1 {
+    if (this.level.mode === 'climb' && this.level.climbConfig?.lateralGravityAccel) {
+      const spawnX = checkpointIndex >= 0 ? (this.level.checkpoints[checkpointIndex]?.x ?? 0) : 0;
+      return this.getClimbLateralGravityAtX(spawnX);
+    }
     if (checkpointIndex >= 0) {
       const cp = this.level.checkpoints[checkpointIndex];
       if (cp) {
@@ -813,11 +832,16 @@ export class PulseVectorGame {
     this.syncClimbTouchControls();
 
     if (this.level.mode === 'climb') {
+      const isStellar = this.level.worldTheme === 'stellar-pull';
       this.showToast(
-        'ORBITAL ASCENT',
-        this.isTouchOrTabletDevice() ? 'Hold ◀ ▶ buttons to steer' : 'Use ◀ ▶ arrow keys to steer',
+        isStellar ? 'STELLAR PULL' : 'ORBITAL ASCENT',
+        isStellar
+          ? 'Avoid walls · Gravity flips every 10 s'
+          : this.isTouchOrTabletDevice()
+            ? 'Hold ◀ ▶ buttons to steer'
+            : 'Use ◀ ▶ arrow keys to steer',
         'info',
-        2.2,
+        2.4,
       );
     }
 
@@ -1696,14 +1720,54 @@ export class PulseVectorGame {
     const p = this.player;
     const cfg = this.getClimbConfig();
     const maxLat = cfg.corridorWidthPx - p.size;
+    const prevAlt = p.x;
 
     if (p.respawnFlash > 0) {
       p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
     }
+    if (p.flipFlash > 0) {
+      p.flipFlash = Math.max(0, p.flipFlash - dt * 2.6);
+    }
 
-    // 1. Lateral steering physics (smooth acceleration + crisp counter-steer / friction)
+    // 1. Optional alternating lateral gravity (Level 8: switches left <-> right every 10 s!)
+    const hasLateralGravity = Boolean(cfg.lateralGravityAccel && cfg.lateralGravityAccel > 0);
+    const nextAlt = prevAlt + this.level.speed * dt;
+    if (hasLateralGravity && cfg.lateralGravityPeriodSec && cfg.lateralGravityPeriodSec > 0) {
+      const periodPx = this.level.speed * cfg.lateralGravityPeriodSec;
+      const warnPx = this.level.speed * (cfg.lateralGravityWarnSec ?? 2.0);
+      const prevRem = periodPx - (prevAlt % periodPx);
+      const nextRem = periodPx - (nextAlt % periodPx);
+      // Play soft sonar cue right as the 2-second warning window opens (except past final stretch)
+      if (nextAlt + warnPx < this.level.lengthPx - 100 && prevRem > warnPx && nextRem <= warnPx) {
+        this.audio.playGravityWarning();
+      }
+
+      const prevDir = p.gravityDirection;
+      const nextDir = this.getClimbLateralGravityAtX(nextAlt);
+      if (nextDir !== prevDir) {
+        p.gravityDirection = nextDir;
+        p.flipFlash = 1;
+        // Crisp partial velocity brake on reversal so the flip feels fair & controllable
+        p.vy *= 0.45;
+        this.audio.playGravityFlip(nextDir);
+      }
+    }
+
+    // 2. Lateral steering physics (+ optional lateral gravity pull!)
     const steerDir = (this.steerRightHeld ? 1 : 0) - (this.steerLeftHeld ? 1 : 0);
-    if (steerDir !== 0) {
+    if (hasLateralGravity) {
+      p.vy += p.gravityDirection * (cfg.lateralGravityAccel ?? 0) * dt;
+      if (steerDir !== 0) {
+        const reversing = (steerDir > 0 && p.vy < 0) || (steerDir < 0 && p.vy > 0);
+        const accel = reversing ? cfg.steerAccel * 1.45 : cfg.steerAccel;
+        p.vy += steerDir * accel * dt;
+      } else if (Math.abs(p.vy) > 1 && cfg.steerFriction > 0) {
+        // Gentle aerodynamic damping when coasting so lateral gravity feels smooth, not icy
+        const drag = Math.min(Math.abs(p.vy), cfg.steerFriction * dt * 0.45);
+        p.vy -= Math.sign(p.vy) * drag;
+      }
+      p.vy = Math.max(-cfg.maxLateralSpeed, Math.min(cfg.maxLateralSpeed, p.vy));
+    } else if (steerDir !== 0) {
       // Extra snappy turnaround when reversing steering direction
       const reversing = (steerDir > 0 && p.vy < 0) || (steerDir < 0 && p.vy > 0);
       const accel = reversing ? cfg.steerAccel * 1.65 : cfg.steerAccel;
@@ -1717,10 +1781,18 @@ export class PulseVectorGame {
       p.vy = 0;
     }
 
-    // 2. Automatic upward climb + lateral motion clamped smoothly to corridor rails
-    p.x += this.level.speed * dt;
+    // 3. Automatic upward climb + lateral motion (lethal walls on Level 8, soft clamp on Level 6)
+    p.x = nextAlt;
     p.y += p.vy * dt;
-    if (p.y < 0) {
+    if (cfg.lethalWalls) {
+      const wallInset = 3;
+      if (p.y <= wallInset || p.y >= maxLat - wallInset) {
+        p.y = Math.max(0, Math.min(maxLat, p.y));
+        this.handleObstacleHit();
+        this.jumpJustPressed = false;
+        return;
+      }
+    } else if (p.y < 0) {
       p.y = 0;
       if (p.vy < 0) p.vy = 0;
     } else if (p.y > maxLat) {

@@ -243,6 +243,39 @@ const TRIAD_LEAD_4: Array<number | null> = [
   89, null, 93, 89, 91, null, 89, 86, 88, null, 89, 93, 98, null, 93, null,
 ];
 
+// ---------- TRACK 8: STELLAR PULL (132 BPM, B Minor Deep-Space Solar Synthwave) ----------
+// Progression A (Deep Void & Solar Wind Zones 0–1): Bm -> G -> D -> A
+const STELLAR_PROG_A = [
+  { root: 35, chord: [47, 50, 54, 59] }, // Bm
+  { root: 43, chord: [55, 59, 62, 67] }, // G
+  { root: 38, chord: [50, 54, 57, 62] }, // D
+  { root: 33, chord: [45, 49, 52, 57] }, // A
+];
+
+// Progression B (Plasma Tunnel, Corona Surge & Star Approach Zones 2–4): Em -> G -> Bm -> F#
+const STELLAR_PROG_B = [
+  { root: 40, chord: [52, 55, 59, 64] }, // Em
+  { root: 43, chord: [55, 59, 62, 67] }, // G
+  { root: 35, chord: [47, 50, 54, 59] }, // Bm
+  { root: 42, chord: [54, 58, 61, 66] }, // F#
+];
+
+const STELLAR_ARP_ORDER = [0, 3, 2, 1, 2, 3, 0, 2, 1, 3, 2, 0, 3, 2, 1, 2];
+const STELLAR_BASS_STEPS = new Set([0, 2, 4, 6, 8, 10, 13, 14]);
+
+const STELLAR_LEAD_1: Array<number | null> = [
+  71, null, 74, null, 78, null, 76, null, 74, null, 71, null, 69, null, 71, null,
+];
+const STELLAR_LEAD_2: Array<number | null> = [
+  78, null, 81, null, 83, null, 81, 78, 76, null, 78, null, 74, null, 71, null,
+];
+const STELLAR_LEAD_3: Array<number | null> = [
+  83, null, 86, 83, 85, null, 83, 78, 81, null, 83, 86, 83, null, 78, null,
+];
+const STELLAR_LEAD_4: Array<number | null> = [
+  86, null, 90, 86, 88, null, 86, 83, 85, null, 86, 90, 95, null, 90, null,
+];
+
 export class CyberAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -598,55 +631,71 @@ export class CyberAudioEngine {
     const isFlux = this.musicTrack === 'flux-corridor';
     const isOrbit = this.musicTrack === 'orbital-ascent';
     const isTriad = this.musicTrack === 'triad-overdrive';
-    const prog = isTriad
-      ? zoneIndex >= 3
-        ? TRIAD_PROG_C
-        : zoneIndex === 2
-          ? TRIAD_PROG_B
-          : TRIAD_PROG_A
-      : isOrbit
-        ? zoneIndex >= 2
-          ? ORBIT_PROG_B
-          : ORBIT_PROG_A
-        : isFlux
-          ? zoneIndex % 2 === 1
-            ? FLUX_PROG_B
-            : FLUX_PROG_A
-          : isPhase
-            ? zoneIndex === 2
-              ? PHASE_PROG_B
-              : PHASE_PROG_A
-            : isCryo
+    const isStellar = this.musicTrack === 'stellar-pull';
+    const prog = isStellar
+      ? zoneIndex >= 2
+        ? STELLAR_PROG_B
+        : STELLAR_PROG_A
+      : isTriad
+        ? zoneIndex >= 3
+          ? TRIAD_PROG_C
+          : zoneIndex === 2
+            ? TRIAD_PROG_B
+            : TRIAD_PROG_A
+        : isOrbit
+          ? zoneIndex >= 2
+            ? ORBIT_PROG_B
+            : ORBIT_PROG_A
+          : isFlux
+            ? zoneIndex % 2 === 1
+              ? FLUX_PROG_B
+              : FLUX_PROG_A
+            : isPhase
               ? zoneIndex === 2
-                ? CRYO_PROG_B
-                : CRYO_PROG_A
-              : isSolar
-                ? zoneIndex === 1
-                  ? SOLAR_PROG_B
-                  : SOLAR_PROG_A
-                : zoneIndex === 3
-                  ? PROG_B
-                  : PROG_A;
+                ? PHASE_PROG_B
+                : PHASE_PROG_A
+              : isCryo
+                ? zoneIndex === 2
+                  ? CRYO_PROG_B
+                  : CRYO_PROG_A
+                : isSolar
+                  ? zoneIndex === 1
+                    ? SOLAR_PROG_B
+                    : SOLAR_PROG_A
+                  : zoneIndex === 3
+                    ? PROG_B
+                    : PROG_A;
     const chordObj = prog[bar % prog.length];
 
     // Pick actual song note (lead if present, otherwise arp) pitched slightly up for fast-rewind tape feel
     const arpIdx = (
-      isTriad
-        ? TRIAD_ARP_ORDER
-        : isOrbit
-          ? ORBIT_ARP_ORDER
-          : isFlux
-            ? FLUX_ARP_ORDER
-            : isPhase
-              ? PHASE_ARP_ORDER
-              : isCryo
-                ? CRYO_ARP_ORDER
-                : isSolar
-                  ? SOLAR_ARP_ORDER
-                  : ARP_ORDER
+      isStellar
+        ? STELLAR_ARP_ORDER
+        : isTriad
+          ? TRIAD_ARP_ORDER
+          : isOrbit
+            ? ORBIT_ARP_ORDER
+            : isFlux
+              ? FLUX_ARP_ORDER
+              : isPhase
+                ? PHASE_ARP_ORDER
+                : isCryo
+                  ? CRYO_ARP_ORDER
+                  : isSolar
+                    ? SOLAR_ARP_ORDER
+                    : ARP_ORDER
     )[stepInBar];
     let leadPattern: Array<number | null> | null = null;
-    if (isTriad) {
+    if (isStellar) {
+      leadPattern =
+        zoneIndex <= 0
+          ? STELLAR_LEAD_1
+          : zoneIndex === 1
+            ? STELLAR_LEAD_2
+            : zoneIndex === 2
+              ? STELLAR_LEAD_3
+              : STELLAR_LEAD_4;
+    } else if (isTriad) {
       leadPattern =
         zoneIndex <= 0
           ? TRIAD_LEAD_1
@@ -817,6 +866,10 @@ export class CyberAudioEngine {
     }
     if (this.musicTrack === 'triad-overdrive') {
       this.scheduleTriadOverdriveStep(step, time, stepDur);
+      return;
+    }
+    if (this.musicTrack === 'stellar-pull') {
+      this.scheduleStellarPullStep(step, time, stepDur);
       return;
     }
 
@@ -1324,6 +1377,77 @@ export class CyberAudioEngine {
     }
   }
 
+  /**
+   * Level 8 distinct deep-space star-approach synthwave track: 132 BPM B minor Stellar Pull.
+   */
+  private scheduleStellarPullStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(4, zoneIndex);
+
+    const prog = zoneIndex >= 2 ? STELLAR_PROG_B : STELLAR_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Deep resonant kick drum (extra propulsion on approach to star)
+    if (stepInBar % 4 === 0 || (zoneIndex >= 3 && stepInBar === 14)) {
+      this.triggerKick(time, zoneIndex >= 3 ? 0.56 : 0.49);
+    }
+
+    // 2. Crisp cyber snare on beats 2 & 4
+    if (bar >= 1 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 3 ? 0.3 : 0.23);
+    }
+
+    // 3. Shimmering solar 16th hi-hats
+    const accentHat = stepInBar % 4 === 2;
+    this.triggerHat(time, accentHat ? 0.125 : 0.045, accentHat ? 0.075 : 0.022);
+
+    // 4. Pulsing gravitational synth bassline
+    if (STELLAR_BASS_STEPS.has(stepInBar)) {
+      const octUp = stepInBar === 2 || stepInBar === 10 || (zoneIndex >= 2 && stepInBar === 14);
+      const bassMidi = chordObj.root + (octUp ? 12 : 0);
+      const cutoff = 1280 + zoneIndex * 210;
+      this.triggerBass(time, midiToFreq(bassMidi), stepDur * 1.15, cutoff);
+    }
+
+    // 5. Starlight cascading arpeggio (lifts +1 octave during Corona Surge & Star Approach)
+    const arpIdx = STELLAR_ARP_ORDER[stepInBar];
+    const arpOct = zoneIndex >= 3 ? 24 : 12;
+    this.triggerArp(time, midiToFreq(chordObj.chord[arpIdx] + arpOct), stepDur * 0.88, 0.115);
+
+    // 6. Soaring stellar synth lead
+    if (bar >= 2) {
+      const pattern =
+        zoneIndex === 0
+          ? STELLAR_LEAD_1
+          : zoneIndex === 1
+            ? STELLAR_LEAD_2
+            : zoneIndex === 2
+              ? STELLAR_LEAD_3
+              : STELLAR_LEAD_4;
+      const leadMidi = pattern[stepInBar];
+      if (leadMidi !== null) {
+        const lift = bar % 4 === 3 && stepInBar >= 10 ? 2 : 0;
+        this.triggerLead(time, midiToFreq(leadMidi + lift), stepDur * 1.9, zoneIndex >= 3 ? 0.155 : 0.125);
+      }
+    }
+
+    // 7. Wide cosmic solar pad swell every 2 bars
+    if (stepInBar === 0 && bar % 2 === 0) {
+      this.triggerPadChord(
+        time,
+        [chordObj.chord[0] + 12, chordObj.chord[2] + 12, chordObj.chord[3] + 12],
+        stepDur * 16,
+        0.048 + zoneIndex * 0.008,
+      );
+    }
+  }
+
   private triggerKick(time: number, volume: number): void {
     if (!this.ctx || !this.musicBus) return;
     const osc = this.ctx.createOscillator();
@@ -1540,6 +1664,27 @@ export class CyberAudioEngine {
     gain.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.17);
+  }
+
+  /** Soft twin cyber-sonar ping played 2 seconds before a lateral gravity switch */
+  playGravityWarning(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const t = now + i * 0.13;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(i === 0 ? 740 : 988, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      osc.connect(gain);
+      gain.connect(this.sfxBus);
+      osc.start(t);
+      osc.stop(t + 0.12);
+    }
   }
 
   playCheckpoint(): void {

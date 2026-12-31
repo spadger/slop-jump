@@ -9,7 +9,8 @@ export type WorldTheme =
   | 'void-prism'
   | 'flux-corridor'
   | 'orbital-ascent'
-  | 'triad-overdrive';
+  | 'triad-overdrive'
+  | 'stellar-pull';
 
 export type MusicTrackId =
   | 'neon-circuit'
@@ -18,7 +19,8 @@ export type MusicTrackId =
   | 'phase-rift'
   | 'flux-corridor'
   | 'orbital-ascent'
-  | 'triad-overdrive';
+  | 'triad-overdrive'
+  | 'stellar-pull';
 
 export type ObstacleType =
   | 'spike'
@@ -193,6 +195,16 @@ export interface ClimbPhysicsConfig {
   maxLateralSpeed: number;
   /** Starting lateral left-edge offset inside the corridor (px) */
   spawnLateralX: number;
+  /** When true, touching the left or right corridor wall counts as an obstacle hit (Level 8+) */
+  lethalWalls?: boolean;
+  /** Optional constant lateral gravity acceleration magnitude in px/sec^2 pulling left (-1) or right (+1) */
+  lateralGravityAccel?: number;
+  /** Period in seconds between each lateral gravity reversal (e.g. 10 s on Level 8) */
+  lateralGravityPeriodSec?: number;
+  /** Pre-switch warning lead time in seconds for visual & audio cues before gravity switches */
+  lateralGravityWarnSec?: number;
+  /** Initial lateral gravity pull direction at altitude 0: -1 = left, +1 = right */
+  initialLateralGravityDir?: 1 | -1;
 }
 
 export interface LevelDefinition {

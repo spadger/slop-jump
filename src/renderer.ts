@@ -3113,38 +3113,64 @@ export class GameRenderer {
     };
     const corridorW = cfg.corridorWidthPx;
     const progress = Math.max(0, Math.min(1, frame.cameraX / Math.max(1, frame.level.lengthPx)));
+    const isStellar = frame.level.worldTheme === 'stellar-pull';
+    const hasLateralGravity = Boolean(cfg.lateralGravityAccel && cfg.lateralGravityAccel > 0);
+    const activeLatDir: 1 | -1 = frame.player.gravityDirection === 1 ? 1 : -1;
 
-    // 1. Continuous atmosphere-to-pitch-black sky gradient
-    const skyTopStops = [
-      { p: 0.0, r: 36, g: 132, b: 232 },  // bright daylight troposphere
-      { p: 0.25, r: 14, g: 52, b: 130 },  // stratosphere cobalt
-      { p: 0.5, r: 6, g: 15, b: 46 },     // mesosphere twilight
-      { p: 0.75, r: 2, g: 4, b: 14 },     // thermosphere edge
-      { p: 0.9, r: 0, g: 0, b: 0 },       // pitch-black deep space
-      { p: 1.0, r: 0, g: 0, b: 0 },
-    ];
-    const skyBotStops = [
-      { p: 0.0, r: 132, g: 212, b: 255 }, // sunlit lower atmosphere
-      { p: 0.25, r: 42, g: 112, b: 204 }, // mid stratosphere
-      { p: 0.5, r: 16, g: 40, b: 96 },    // deep indigo
-      { p: 0.75, r: 5, g: 10, b: 28 },    // fading atmospheric limb
-      { p: 0.9, r: 0, g: 0, b: 0 },       // pure black space
-      { p: 1.0, r: 0, g: 0, b: 0 },
-    ];
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
-    skyGrad.addColorStop(0, this.lerpRgb(skyTopStops, progress));
-    skyGrad.addColorStop(1, this.lerpRgb(skyBotStops, progress));
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, width, height);
+    // 1. Sky / Space backdrop
+    if (isStellar) {
+      // Deep interstellar void warming progressively from the top as we climb toward a blazing star!
+      const topStops = [
+        { p: 0.0, r: 2, g: 4, b: 14 },
+        { p: 0.35, r: 16, g: 8, b: 28 },
+        { p: 0.68, r: 44, g: 14, b: 18 },
+        { p: 1.0, r: 96, g: 34, b: 10 },
+      ];
+      const botStops = [
+        { p: 0.0, r: 0, g: 0, b: 0 },
+        { p: 0.55, r: 2, g: 2, b: 6 },
+        { p: 1.0, r: 12, g: 4, b: 6 },
+      ];
+      const spaceGrad = ctx.createLinearGradient(0, 0, 0, height);
+      spaceGrad.addColorStop(0, this.lerpRgb(topStops, progress));
+      spaceGrad.addColorStop(0.55, '#03030a');
+      spaceGrad.addColorStop(1, this.lerpRgb(botStops, progress));
+      ctx.fillStyle = spaceGrad;
+      ctx.fillRect(0, 0, width, height);
+    } else {
+      // Continuous atmosphere-to-pitch-black sky gradient (Level 6: Orbital Ascent)
+      const skyTopStops = [
+        { p: 0.0, r: 36, g: 132, b: 232 },  // bright daylight troposphere
+        { p: 0.25, r: 14, g: 52, b: 130 },  // stratosphere cobalt
+        { p: 0.5, r: 6, g: 15, b: 46 },     // mesosphere twilight
+        { p: 0.75, r: 2, g: 4, b: 14 },     // thermosphere edge
+        { p: 0.9, r: 0, g: 0, b: 0 },       // pitch-black deep space
+        { p: 1.0, r: 0, g: 0, b: 0 },
+      ];
+      const skyBotStops = [
+        { p: 0.0, r: 132, g: 212, b: 255 }, // sunlit lower atmosphere
+        { p: 0.25, r: 42, g: 112, b: 204 }, // mid stratosphere
+        { p: 0.5, r: 16, g: 40, b: 96 },    // deep indigo
+        { p: 0.75, r: 5, g: 10, b: 28 },    // fading atmospheric limb
+        { p: 0.9, r: 0, g: 0, b: 0 },       // pure black space
+        { p: 1.0, r: 0, g: 0, b: 0 },
+      ];
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+      skyGrad.addColorStop(0, this.lerpRgb(skyTopStops, progress));
+      skyGrad.addColorStop(1, this.lerpRgb(skyBotStops, progress));
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     ctx.save();
     ctx.translate(frame.shakeX, frame.shakeY);
 
-    // 2. Twinkling deep-space stars fading in continuously as atmosphere thins (20% -> 90%)
-    const starVis = Math.max(0, Math.min(1, (progress - 0.16) / 0.62));
+    // 2. Twinkling deep-space stars (always visible in Stellar Pull; fades in on Orbital Ascent)
+    const starVis = isStellar ? 1 : Math.max(0, Math.min(1, (progress - 0.16) / 0.62));
     if (starVis > 0.01) {
       ctx.save();
-      for (let i = 0; i < 95; i++) {
+      const starCount = isStellar ? 120 : 95;
+      for (let i = 0; i < starCount; i++) {
         const layer = i % 3;
         const parallax = 0.04 + layer * 0.05;
         const sx = ((i * 173.7 + 41) % 1000) * 0.001 * width;
@@ -3161,8 +3187,87 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 3. Soft atmospheric clouds scrolling downward in the lower atmosphere (fades out by 45%)
-    const cloudVis = Math.max(0, 1 - progress / 0.44);
+    // 2b. Approaching Target Star (Level 8: glows brightly from 0% and grows massive as progress -> 1!)
+    if (isStellar) {
+      const starCx = width * 0.5;
+      const starCy = height * (0.15 - 0.03 * progress);
+      const easeGrowth = Math.pow(progress, 1.35);
+      const starR = 24 + easeGrowth * 168 + frame.beatPulse * (4 + easeGrowth * 10);
+
+      ctx.save();
+      // Vast outer solar corona halo
+      const haloR = starR * (3.8 + progress * 1.4);
+      const haloGrad = ctx.createRadialGradient(starCx, starCy, starR * 0.25, starCx, starCy, haloR);
+      haloGrad.addColorStop(0, 'rgba(255, 248, 210, 0.92)');
+      haloGrad.addColorStop(0.24, 'rgba(255, 186, 56, 0.45)');
+      haloGrad.addColorStop(0.55, 'rgba(255, 92, 34, 0.16)');
+      haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = haloGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // Slowly rotating coronal flare rays
+      ctx.save();
+      ctx.translate(starCx, starCy);
+      ctx.rotate(frame.time * 0.14);
+      const rayCount = 12;
+      for (let r = 0; r < rayCount; r++) {
+        const angle = (Math.PI * 2 * r) / rayCount;
+        const rayLen = starR * (1.9 + 0.55 * Math.sin(frame.time * 2.1 + r * 1.7));
+        ctx.save();
+        ctx.rotate(angle);
+        const rayGrad = ctx.createLinearGradient(0, 0, rayLen, 0);
+        rayGrad.addColorStop(0, 'rgba(255, 232, 160, 0.34)');
+        rayGrad.addColorStop(1, 'rgba(255, 110, 30, 0)');
+        ctx.fillStyle = rayGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, -starR * 0.12);
+        ctx.lineTo(rayLen, 0);
+        ctx.lineTo(0, starR * 0.12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Telescopic 4-point diffraction star-spikes (strongest while star is distant)
+      const spikeAlpha = Math.max(0.18, 0.85 - progress * 0.6);
+      const spikeLen = starR * (2.6 + (1 - progress) * 2.4);
+      ctx.save();
+      ctx.globalAlpha = spikeAlpha;
+      ctx.strokeStyle = '#fff5cc';
+      ctx.lineWidth = 1.6 + progress * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(starCx - spikeLen, starCy);
+      ctx.lineTo(starCx + spikeLen, starCy);
+      ctx.moveTo(starCx, starCy - spikeLen * 0.72);
+      ctx.lineTo(starCx, starCy + spikeLen * 0.72);
+      ctx.stroke();
+      ctx.restore();
+
+      // Blazing photosphere core sphere
+      const coreGrad = ctx.createRadialGradient(
+        starCx - starR * 0.15,
+        starCy - starR * 0.15,
+        starR * 0.08,
+        starCx,
+        starCy,
+        starR,
+      );
+      coreGrad.addColorStop(0, '#ffffff');
+      coreGrad.addColorStop(0.45, '#fff0a8');
+      coreGrad.addColorStop(0.82, '#ff9e2c');
+      coreGrad.addColorStop(1, '#ff4d1a');
+      ctx.fillStyle = coreGrad;
+      ctx.shadowColor = '#ffb703';
+      ctx.shadowBlur = 28 + progress * 24;
+      ctx.beginPath();
+      ctx.arc(starCx, starCy, starR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3. Soft atmospheric clouds scrolling downward in the lower atmosphere (Level 6 only)
+    const cloudVis = isStellar ? 0 : Math.max(0, 1 - progress / 0.44);
     if (cloudVis > 0.01) {
       ctx.save();
       for (let i = 0; i < 14; i++) {
@@ -3184,8 +3289,8 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 4. Curved blue Earth atmospheric limb receding beneath you (35% -> 82%)
-    if (progress > 0.28 && progress < 0.86) {
+    // 4. Curved blue Earth atmospheric limb receding beneath you (Level 6 only)
+    if (!isStellar && progress > 0.28 && progress < 0.86) {
       const limbAlpha =
         progress < 0.55
           ? (progress - 0.28) / 0.27
@@ -3216,15 +3321,90 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(corrLeft, 0);
 
-    // Translucent dark shaft backing so obstacles remain ultra-crisp against bright clouds & black space
-    ctx.fillStyle = progress < 0.4 ? 'rgba(6, 18, 42, 0.24)' : 'rgba(4, 9, 22, 0.34)';
+    // Translucent dark shaft backing (top fades lighter in Stellar Pull so the approaching star shines through!)
+    if (isStellar) {
+      const shaftGrad = ctx.createLinearGradient(0, 0, 0, height);
+      shaftGrad.addColorStop(0, 'rgba(5, 3, 14, 0.12)');
+      shaftGrad.addColorStop(0.32, 'rgba(5, 3, 14, 0.36)');
+      shaftGrad.addColorStop(1, 'rgba(5, 3, 14, 0.48)');
+      ctx.fillStyle = shaftGrad;
+    } else {
+      ctx.fillStyle = progress < 0.4 ? 'rgba(6, 18, 42, 0.24)' : 'rgba(4, 9, 22, 0.34)';
+    }
     ctx.fillRect(0, 0, scaledW, height);
+
+    // Precompute lateral gravity switch countdown for Level 8 visual cues
+    const gravPeriodSec = cfg.lateralGravityPeriodSec ?? 10;
+    const gravWarnSec = cfg.lateralGravityWarnSec ?? 2.0;
+    const gravPeriodPx = frame.level.speed * gravPeriodSec;
+    const currentSec = Math.max(0, frame.cameraX / Math.max(1, frame.level.speed));
+    const nextSwitchIndex = Math.floor(currentSec / gravPeriodSec) + 1;
+    const nextSwitchAlt = nextSwitchIndex * gravPeriodPx;
+    const hasUpcomingSwitch = hasLateralGravity && nextSwitchAlt < frame.level.lengthPx - 120;
+    const secToSwitch = hasUpcomingSwitch ? Math.max(0, (nextSwitchAlt - frame.cameraX) / frame.level.speed) : 99;
+    const inWarnWindow = hasUpcomingSwitch && secToSwitch <= gravWarnSec;
+    const nextLatDir: 1 | -1 = (activeLatDir * -1) as 1 | -1;
+
+    // Ambient horizontal gravity-drift filaments inside the corridor (shows active pull left/right!)
+    if (hasLateralGravity) {
+      const pullColor = activeLatDir < 0 ? '#38e8ff' : '#ff9e2c';
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, scaledW, height);
+      ctx.clip();
+      for (let i = 0; i < 16; i++) {
+        const laneY = ((i * 73 + 28) % Math.max(120, height));
+        const speed = 150 + (i % 4) * 45;
+        const rawX = (frame.time * speed * activeLatDir + i * 97) % (scaledW + 120);
+        const sx = rawX < -60 ? rawX + scaledW + 120 : rawX > scaledW + 60 ? rawX - scaledW - 120 : rawX;
+        const len = (36 + (i % 3) * 18) * scale;
+        const grad = ctx.createLinearGradient(sx, laneY, sx - activeLatDir * len, laneY);
+        grad.addColorStop(0, pullColor);
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.globalAlpha = 0.22 + (inWarnWindow ? 0.08 * Math.sin(frame.time * 20) : 0);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(sx, laneY);
+        ctx.lineTo(sx - activeLatDir * len, laneY);
+        ctx.stroke();
+      }
+      // Subtle gradient pull tint toward the wall gravity is pulling you into
+      const pullSideGrad =
+        activeLatDir < 0
+          ? ctx.createLinearGradient(0, 0, scaledW * 0.22, 0)
+          : ctx.createLinearGradient(scaledW, 0, scaledW * 0.78, 0);
+      pullSideGrad.addColorStop(0, activeLatDir < 0 ? 'rgba(56, 232, 255, 0.14)' : 'rgba(255, 158, 44, 0.14)');
+      pullSideGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = pullSideGrad;
+      ctx.fillRect(0, 0, scaledW, height);
+
+      // During 2s pre-switch warning, pulse a bright warning edge glow on the UPCOMING pull wall!
+      if (inWarnWindow) {
+        const warnPulse = 0.5 + 0.5 * Math.sin(frame.time * 22);
+        const nextColRgb = nextLatDir < 0 ? '56, 232, 255' : '255, 158, 44';
+        const warnGrad =
+          nextLatDir < 0
+            ? ctx.createLinearGradient(0, 0, scaledW * 0.2, 0)
+            : ctx.createLinearGradient(scaledW, 0, scaledW * 0.8, 0);
+        warnGrad.addColorStop(0, `rgba(${nextColRgb}, ${(0.18 + warnPulse * 0.26).toFixed(3)})`);
+        warnGrad.addColorStop(1, `rgba(${nextColRgb}, 0)`);
+        ctx.fillStyle = warnGrad;
+        ctx.fillRect(0, 0, scaledW, height);
+      }
+      ctx.restore();
+    }
 
     // Scrolling subtle altitude guide lines inside the shaft
     const gridSpacingAlt = 140;
     const firstGridAlt = Math.floor((frame.cameraX - 300) / gridSpacingAlt) * gridSpacingAlt;
     const maxVisAlt = frame.cameraX + (playerScreenAnchorY + 120) / scale;
-    ctx.strokeStyle = progress < 0.5 ? 'rgba(186, 230, 253, 0.14)' : 'rgba(56, 232, 255, 0.12)';
+    ctx.strokeStyle = isStellar
+      ? 'rgba(255, 183, 3, 0.11)'
+      : progress < 0.5
+        ? 'rgba(186, 230, 253, 0.14)'
+        : 'rgba(56, 232, 255, 0.12)';
     ctx.lineWidth = 1;
     for (let alt = firstGridAlt; alt <= maxVisAlt; alt += gridSpacingAlt) {
       if (alt < 0) continue;
@@ -3236,20 +3416,113 @@ export class GameRenderer {
       ctx.stroke();
     }
 
-    // Glowing vertical left & right launch corridor guide rails
-    const railCol = frame.zone.accent;
-    ctx.save();
-    ctx.strokeStyle = railCol;
-    ctx.shadowColor = railCol;
-    ctx.shadowBlur = 12 + frame.beatPulse * 6;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0, height);
-    ctx.moveTo(scaledW, 0);
-    ctx.lineTo(scaledW, height);
-    ctx.stroke();
-    ctx.restore();
+    // Glowing vertical left & right corridor walls (crimson serrated hazard teeth when lethalWalls is true!)
+    if (cfg.lethalWalls) {
+      const toothStep = 24 * scale;
+      const toothDepth = 9 * scale;
+      const toothShift = ((frame.cameraX * scale) % toothStep + toothStep) % toothStep;
+
+      const drawHazardWall = (xEdge: number, dirIn: 1 | -1, isPullTarget: boolean, isNextTarget: boolean) => {
+        ctx.save();
+        const wallCol =
+          isNextTarget && inWarnWindow
+            ? Math.sin(frame.time * 24) > 0
+              ? nextLatDir < 0
+                ? '#38e8ff'
+                : '#ffd166'
+              : '#ff3864'
+            : isPullTarget
+              ? '#ff4d6d'
+              : '#ff5c38';
+        ctx.fillStyle = wallCol;
+        ctx.shadowColor = wallCol;
+        ctx.shadowBlur = isPullTarget || (isNextTarget && inWarnWindow) ? 16 : 9;
+        ctx.beginPath();
+        ctx.moveTo(xEdge, -toothStep);
+        for (let y = -toothStep + toothShift; y <= height + toothStep; y += toothStep) {
+          ctx.lineTo(xEdge + dirIn * toothDepth, y + toothStep * 0.5);
+          ctx.lineTo(xEdge, y + toothStep);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#fff0f3';
+        ctx.lineWidth = isPullTarget ? 2.6 : 2;
+        ctx.beginPath();
+        ctx.moveTo(xEdge, 0);
+        ctx.lineTo(xEdge, height);
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      drawHazardWall(0, 1, activeLatDir < 0, nextLatDir < 0);
+      drawHazardWall(scaledW, -1, activeLatDir > 0, nextLatDir > 0);
+    } else {
+      const railCol = frame.zone.accent;
+      ctx.save();
+      ctx.strokeStyle = railCol;
+      ctx.shadowColor = railCol;
+      ctx.shadowBlur = 12 + frame.beatPulse * 6;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, height);
+      ctx.moveTo(scaledW, 0);
+      ctx.lineTo(scaledW, height);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5b. Incoming World-Space Lateral Gravity Switch Gate Lines (every 10 s on Level 8)
+    if (hasLateralGravity) {
+      const initDir: 1 | -1 = cfg.initialLateralGravityDir ?? -1;
+      for (let k = 1; k * gravPeriodPx < frame.level.lengthPx - 120; k++) {
+        const swAlt = k * gravPeriodPx;
+        const sy = altToScreenY(swAlt);
+        if (sy < -50 || sy > height + 50) continue;
+        const toDir: 1 | -1 = k % 2 === 0 ? initDir : ((initDir * -1) as 1 | -1);
+        const col = toDir < 0 ? '#38e8ff' : '#ffb703';
+
+        ctx.save();
+        // Translucent luminous sweep band
+        const bandGrad = ctx.createLinearGradient(0, sy - 20, 0, sy + 20);
+        bandGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        bandGrad.addColorStop(0.5, toDir < 0 ? 'rgba(56, 232, 255, 0.24)' : 'rgba(255, 183, 3, 0.24)');
+        bandGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = bandGrad;
+        ctx.fillRect(0, sy - 20, scaledW, 40);
+
+        ctx.strokeStyle = col;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.moveTo(0, sy);
+        ctx.lineTo(scaledW, sy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Centre direction banner pill (offset slightly above any co-located checkpoint pill)
+        const label = toDir < 0 ? '◀◀  GRAVITY LEFT  ◀◀' : '▶▶  GRAVITY RIGHT  ▶▶';
+        ctx.shadowBlur = 0;
+        ctx.font = '800 11px "Cabinet Grotesk", Satoshi, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const pillW = 166;
+        const pillY = sy - 22;
+        ctx.fillStyle = 'rgba(8, 10, 24, 0.9)';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(scaledW * 0.5 - pillW * 0.5, pillY - 11, pillW, 22, 11);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.fillText(label, scaledW * 0.5, pillY + 0.5);
+        ctx.restore();
+      }
+    }
 
     // 6. Horizontal Checkpoint Beams (CP 1, CP 2, CP 3, and optional amber DBG)
     for (const cp of frame.level.checkpoints) {
@@ -3307,14 +3580,18 @@ export class GameRenderer {
       ctx.stroke();
 
       ctx.font = '800 13px "Cabinet Grotesk", Satoshi, sans-serif';
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = isStellar ? '#fff5cc' : '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('✦  ORBITAL WARP PORTAL  ✦', scaledW * 0.5, portalY - 20);
+      ctx.fillText(
+        isStellar ? '✦  SOLAR CORONA PORTAL  ✦' : '✦  ORBITAL WARP PORTAL  ✦',
+        scaledW * 0.5,
+        portalY - 20,
+      );
       ctx.restore();
     }
 
-    // 8. Obstacles (static orbital girders, oscillating shuttles/gates, repeating wrap conveyors)
+    // 8. Obstacles (static girders / sculpted solar wavy tunnel walls, oscillating shuttles/gates, repeating wrap conveyors)
     const minVisAlt = frame.cameraX - (height - playerScreenAnchorY + 120) / scale;
     for (const obs of frame.level.obstacles) {
       if (obs.x + obs.w < minVisAlt) continue;
@@ -3327,9 +3604,22 @@ export class GameRenderer {
       const motion = obs.climbMotion;
       const isWrap = motion?.kind === 'wrap-gate';
       const isOsc = motion?.kind === 'oscillate-block' || motion?.kind === 'oscillate-gate';
+      const isTunnelWall = isStellar && !motion;
 
-      const strokeCol = isWrap ? '#ff9e2c' : isOsc ? '#c084fc' : frame.zone.accent;
-      const capCol = isWrap ? '#ff4d6d' : isOsc ? '#38e8ff' : frame.zone.accentSecondary;
+      const strokeCol = isWrap
+        ? '#ff9e2c'
+        : isOsc
+          ? '#c084fc'
+          : isTunnelWall
+            ? '#ff7b29'
+            : frame.zone.accent;
+      const capCol = isWrap
+        ? '#ff4d6d'
+        : isOsc
+          ? '#38e8ff'
+          : isTunnelWall
+            ? '#ffd166'
+            : frame.zone.accentSecondary;
 
       for (const [s0, s1] of segs) {
         const bx = s0 * scale;
@@ -3344,6 +3634,9 @@ export class GameRenderer {
         } else if (isOsc) {
           bodyGrad.addColorStop(0, '#1e1038');
           bodyGrad.addColorStop(1, '#0e0820');
+        } else if (isTunnelWall) {
+          bodyGrad.addColorStop(0, '#291016');
+          bodyGrad.addColorStop(1, '#16070c');
         } else {
           bodyGrad.addColorStop(0, '#10243d');
           bodyGrad.addColorStop(1, '#071120');
@@ -3377,17 +3670,30 @@ export class GameRenderer {
         }
 
         // Crisp neon perimeter + glowing lateral gap-edge end caps
-        ctx.strokeStyle = strokeCol;
-        ctx.shadowColor = strokeCol;
-        ctx.shadowBlur = 8 + frame.beatPulse * 5;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(bx + 1, syTop + 1, bw - 2, barH - 2);
+        if (isTunnelWall) {
+          // Sculpted solar canyon inner edge (skip noisy horizontal seams between overlapping ribs!)
+          ctx.fillStyle = capCol;
+          ctx.shadowColor = strokeCol;
+          ctx.shadowBlur = 10 + frame.beatPulse * 4;
+          if (s0 > 1) ctx.fillRect(bx, syTop, 5, barH);
+          if (s1 < corridorW - 1) ctx.fillRect(bx + bw - 5, syTop, 5, barH);
+          // Subtle inner rib accent
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = 'rgba(255, 158, 44, 0.16)';
+          ctx.fillRect(bx + 2, syTop + barH * 0.5 - 1, Math.max(1, bw - 4), 2);
+        } else {
+          ctx.strokeStyle = strokeCol;
+          ctx.shadowColor = strokeCol;
+          ctx.shadowBlur = 8 + frame.beatPulse * 5;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx + 1, syTop + 1, bw - 2, barH - 2);
 
-        ctx.fillStyle = capCol;
-        ctx.shadowColor = capCol;
-        ctx.shadowBlur = 8;
-        if (s0 > 1) ctx.fillRect(bx, syTop, 4, barH);
-        if (s1 < corridorW - 1) ctx.fillRect(bx + bw - 4, syTop, 4, barH);
+          ctx.fillStyle = capCol;
+          ctx.shadowColor = capCol;
+          ctx.shadowBlur = 8;
+          if (s0 > 1) ctx.fillRect(bx, syTop, 4, barH);
+          if (s1 < corridorW - 1) ctx.fillRect(bx + bw - 4, syTop, 4, barH);
+        }
         ctx.restore();
       }
     }
@@ -3417,6 +3723,21 @@ export class GameRenderer {
 
       const cx = (p.y + p.size * 0.5) * scale;
       const cy = altToScreenY(p.x + p.size * 0.5);
+
+      // Gravity-flip polarity burst halo on the rocket craft (Level 8 lateral gravity switches)
+      if (hasLateralGravity && p.flipFlash > 0.02) {
+        ctx.save();
+        const fCol = activeLatDir < 0 ? '#38e8ff' : '#ffb703';
+        ctx.strokeStyle = fCol;
+        ctx.shadowColor = fCol;
+        ctx.shadowBlur = 18;
+        ctx.globalAlpha = p.flipFlash * 0.85;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, half + (1 - p.flipFlash) * 44 * scale, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Checkpoint 1s hold ready ring
       if (frame.rewindMode === 'hold' && frame.holdRemaining > 0) {
@@ -3519,27 +3840,102 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 10. Altitude km gauge along right rail
+    // 10. Bottom-centre Corridor Lateral Gravity Status / Pre-Switch 2.0 s Warning Cue (Level 8)
+    // Placed cleanly at bottom-centre below the craft so it never overlaps the top toast or approaching star!
+    if (hasLateralGravity && frame.rewindMode !== 'rewinding') {
+      ctx.save();
+      const bannerY = height - 40;
+      if (inWarnWindow) {
+        const pulse = 0.55 + 0.45 * Math.sin(frame.time * 22);
+        const nextCol = nextLatDir < 0 ? '#38e8ff' : '#ffb703';
+        const pillW = Math.min(scaledW - 28, 286);
+        const pillH = 34;
+        ctx.fillStyle = 'rgba(18, 8, 24, 0.9)';
+        ctx.strokeStyle = nextCol;
+        ctx.shadowColor = nextCol;
+        ctx.shadowBlur = 12 + pulse * 10;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(scaledW * 0.5 - pillW * 0.5, bannerY - pillH * 0.5, pillW, pillH, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        // Draining countdown progress bar along bottom edge of warning pill
+        const frac = Math.max(0, Math.min(1, secToSwitch / gravWarnSec));
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = nextCol;
+        ctx.fillRect(
+          scaledW * 0.5 - pillW * 0.5 + 8,
+          bannerY + pillH * 0.5 - 5,
+          (pillW - 16) * frac,
+          3,
+        );
+
+        ctx.font = '800 12px "Cabinet Grotesk", Satoshi, sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const arrowStr = nextLatDir < 0 ? '◀ LEFT' : 'RIGHT ▶';
+        ctx.fillText(
+          `GRAVITY SWITCHING ${arrowStr} IN ${secToSwitch.toFixed(1)}s`,
+          scaledW * 0.5,
+          bannerY - 2,
+        );
+      } else {
+        const curCol = activeLatDir < 0 ? '#38e8ff' : '#ffb703';
+        const pillW = 162;
+        const pillH = 24;
+        ctx.fillStyle = 'rgba(8, 10, 24, 0.78)';
+        ctx.strokeStyle = curCol;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(scaledW * 0.5 - pillW * 0.5, bannerY - pillH * 0.5, pillW, pillH, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '700 11px Satoshi, sans-serif';
+        ctx.fillStyle = curCol;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          activeLatDir < 0 ? '◀◀  GRAVITY LEFT' : 'GRAVITY RIGHT  ▶▶',
+          scaledW * 0.5,
+          bannerY + 0.5,
+        );
+      }
+      ctx.restore();
+    }
+
+    // 10b. Altitude / Star Distance gauge along right rail
     if (width - (corrLeft + scaledW) > 74) {
-      const km = Math.round(progress * 120);
       ctx.save();
       ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = progress < 0.35 ? 'rgba(255, 255, 255, 0.92)' : 'rgba(165, 243, 252, 0.86)';
+      ctx.fillStyle = isStellar
+        ? 'rgba(255, 224, 130, 0.9)'
+        : progress < 0.35
+          ? 'rgba(255, 255, 255, 0.92)'
+          : 'rgba(165, 243, 252, 0.86)';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`ALT ${String(km).padStart(3, '0')} KM`, scaledW + 14, height * 0.5);
+      if (isStellar) {
+        const distMk = Math.max(0, Math.round((1 - progress) * 150));
+        ctx.fillText(`STAR ${String(distMk).padStart(3, '0')} MK`, scaledW + 14, height * 0.5);
+      } else {
+        const km = Math.round(progress * 120);
+        ctx.fillText(`ALT ${String(km).padStart(3, '0')} KM`, scaledW + 14, height * 0.5);
+      }
       ctx.restore();
     }
 
     ctx.restore(); // end corridor translate
 
-    // 11. Orbital Warp Finale flash when finishing
+    // 11. Orbital / Solar Warp Finale flash when finishing
     if (frame.finishProgress > 0) {
       ctx.save();
       const fp = frame.finishProgress;
       const ringR = 30 + fp * Math.max(width, height) * 0.7;
-      ctx.strokeStyle = '#00f5a0';
-      ctx.shadowColor = '#00f5a0';
+      ctx.strokeStyle = isStellar ? '#ffd166' : '#00f5a0';
+      ctx.shadowColor = isStellar ? '#ff9e2c' : '#00f5a0';
       ctx.shadowBlur = 24;
       ctx.lineWidth = 4;
       ctx.globalAlpha = Math.max(0, 1 - fp * 0.85);
@@ -3552,11 +3948,11 @@ export class GameRenderer {
         ctx.globalAlpha = emAlpha;
         ctx.font = '800 32px "Cabinet Grotesk", Satoshi, sans-serif';
         ctx.fillStyle = '#ffffff';
-        ctx.shadowColor = '#38e8ff';
+        ctx.shadowColor = isStellar ? '#ffb703' : '#38e8ff';
         ctx.shadowBlur = 20;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('ORBIT ACHIEVED', width * 0.5, height * 0.4);
+        ctx.fillText(isStellar ? 'STAR REACHED' : 'ORBIT ACHIEVED', width * 0.5, height * 0.4);
       }
       ctx.restore();
     }

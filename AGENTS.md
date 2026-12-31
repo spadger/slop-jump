@@ -33,9 +33,10 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 - `src/levels/level5.ts` — Level 5 (`05 // POLARITY GRID`, hold-to-thrust flight with 4 alternating-gravity 15 s sectors, 32 bars / 60.0 s at 128 BPM, 3 divider checkpoints at 2 s flip boundaries).
 - `src/levels/level6.ts` — Level 6 (`06 // ORBITAL ASCENT`, vertical space-climb mode, 33 bars / 60.0 s at 132 BPM, 3 checkpoints, static lower-atmosphere gates + oscillating/repeating moving orbital gates in the second half).
 - `src/levels/level7.ts` — Level 7 (`07 // TRIAD OVERDRIVE`, 2-minute multi-paradigm level, 64 bars / 120.0 s at 128 BPM: 60 s Runner + 30 s Normal Flight w/ moving obstacles + 30 s Inverted Flight w/ moving obstacles, 4 checkpoints).
+- `src/levels/level8.ts` — Level 8 (`08 // STELLAR PULL`, 60.0 s deep-space vertical ascent towards a growing star, 33 bars at 132 BPM, lethal corridor walls, 10 s alternating left/right lateral gravity with 2 s pre-switch warning cues, moving obstacles throughout, and a 15 s wide wavy tunnel, 4 checkpoints).
 - `src/climbMotion.ts` — Single-source-of-truth moving-obstacle segment solver (`getClimbSolidSegments`) shared by collision detection and canvas rendering in vertical climb mode.
 - `src/flightMotion.ts` — Single-source-of-truth moving flight obstacle solver (`getFlightSolidRects`) shared by collision detection and canvas rendering for oscillating vertical flight gates and bobbing barriers.
-- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6, LEVEL_7]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
+- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6, LEVEL_7, LEVEL_8]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
 - `public/assets/` — Splash art (`title-hero.png`, `victory-hero.png`).
 
 ## Gameplay Rules (Preserve Unless Explicitly Changed)
@@ -136,6 +137,14 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
   2. **Act II (`1:00 – 1:30`, Bars 32–48):** Normal-gravity hold-to-thrust Flight mode (`+1`) entered via a glowing `FLIGHT MODE · HOLD SPACE` portal with automatic upward launch lift and 1.0 s floor-tooth grace, featuring 19 tightly spaced hazards (`16` moving `oscillate-gate` gliding gaps, 3-gate wave trios, staggered `oscillate-block` bobbing cores + 3 static anchors) with dashed guide tracks & motion chevrons.
   3. **Act III (`1:30 – 2:00`, Bars 48–64):** Reverse-gravity hold-to-thrust Flight mode (`-1`) entered via a clear 2.0-second Gravity-Flip Boundary (with immediate midpoint flip + 540° / 250 ms sprite spin), featuring 18 tightly spaced inverted hazards (`16` moving obstacles including a climax 3-gate wave trio and staggered bobbers + 2 static anchors) into the 3-act Finish Portal.
 - **Checkpoints:** 4 checkpoints at `0:30` (Act I mid), `1:00` (Flight Mode portal), `1:30` (Gravity-Flip boundary), and `1:45` (Act III mid).
+
+## Level 8 Current Summary
+
+- **File:** `src/levels/level8.ts` (`08 // STELLAR PULL`)
+- **Mode / Theme / Track:** `climb` (vertical star ascent with alternating lateral gravity & lethal walls) · `stellar-pull` (pitch-black interstellar space with a target star at top-centre growing larger and hotter as you climb from `150 MK` to `0 MK`) · 132 BPM B-minor cosmic solar synthwave (`stellar-pull`)
+- **Duration & Checkpoints:** Exactly `60.0` seconds (`33` bars at 132 BPM, `24,000` px at `400` px/s) with **4 checkpoints** at `10.0` s (`SOLAR WIND`), `25.0` s (`PLASMA TUNNEL` — wavy tunnel entry), `40.0` s (`CORONA SURGE` — wavy tunnel exit), and `50.0` s (`STAR APPROACH`).
+- **10-Second Alternating Lateral Gravity & Lethal Walls:** `lethalWalls: true` renders crimson serrated hazard teeth on both corridor rails (touching either wall costs 1 life). `lateralGravityAccel: 760` px/s² switches left (`-1`) ↔ right (`+1`) every **10.0 seconds** (`0–10` L, `10–20` R, `20–30` L, `30–40` R, `40–50` L, `50–60` R). Visual & audio cues include ambient directional gravity-drift filaments, world-space dashed Gravity Switch gates (`◀◀ GRAVITY LEFT` / `▶▶ GRAVITY RIGHT`), a 2.0-second pre-switch countdown banner with pulsing upcoming-wall beacon + sonar double-ping (`playGravityWarning`), and a polarity-flip burst halo (`playGravityFlip`).
+- **Moving Obstacles Throughout + 15-Second Wide Wavy Tunnel:** `30` moving obstacles (`oscillate-block`, `oscillate-gate`, and safe-cycle `wrap-gate`) run across the entire 60 s ascent — including 4 compact gently oscillating solar drones inside the **exact 15.0-second (`25–40` s) wide `268` px sculpted wavy tunnel** (smooth 2.5-cycle sinusoidal S-wave canyon with `6.7×` craft width clearance so fighting lateral gravity and the `30.0` s mid-tunnel reversal stays fair).
 
 ## Planned Future Flight Mechanics (Backlog — Do Not Implement Until Asked)
 
