@@ -31,7 +31,9 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 - `src/levels/level3.ts` — Level 3 (`03 // CRYO INVERSION`, upside-down flight mode, 51 bars / 90.0 s at 136 BPM, 3 hard-route-gated checkpoints).
 - `src/levels/level4.ts` — Level 4 (`04 // PHASE RIFT`, tap-to-flip gravity flight mode, 50 bars / 90.9 s at 132 BPM, 3 checkpoints across 2 hard-vs-easy split routes + midpoint).
 - `src/levels/level5.ts` — Level 5 (`05 // POLARITY GRID`, hold-to-thrust flight with 4 alternating-gravity 15 s sectors, 32 bars / 60.0 s at 128 BPM, 3 divider checkpoints at 2 s flip boundaries).
-- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
+- `src/levels/level6.ts` — Level 6 (`06 // ORBITAL ASCENT`, vertical space-climb mode, 33 bars / 60.0 s at 132 BPM, 3 checkpoints, static lower-atmosphere gates + oscillating/repeating moving orbital gates in the second half).
+- `src/climbMotion.ts` — Single-source-of-truth moving-obstacle segment solver (`getClimbSolidSegments`) shared by collision detection and canvas rendering in vertical climb mode.
+- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
 - `public/assets/` — Splash art (`title-hero.png`, `victory-hero.png`).
 
 ## Gameplay Rules (Preserve Unless Explicitly Changed)
@@ -115,16 +117,23 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **Duration & Sectors:** Exactly `60.0` seconds (`32` bars at 128 BPM, `24,000` px at `400` px/s) split into **4 × 15.0 s (8-bar) alternating-gravity sectors**: Sector I Normal (`+1`, 0–15 s), Sector II Inverted (`-1`, 15–30 s), Sector III Normal (`+1`, 30–45 s), Sector IV Inverted (`-1`, 45–60 s).
 - **2-Second Gravity-Flip Boundaries & Divider Checkpoints:** 3 clear obstacle-free `2.0` s (`800` px) boundary corridors centred on `15.0` s, `30.0` s, and `45.0` s (`14–16` s, `29–31` s, `44–46` s) with hazard-trimmed edges, forward warning chevrons, directional post-flip arrows, a blazing midpoint plasma gate, floating `GRAVITY FLIP` banner, and live 2 s boundary progress bar. Crossing the exact halfway point (`flipX`) **immediately flips gravity**, applies `0.45` vertical braking, plays the **540° / 250 ms sprite spin** (identical to Level 4), and activates the divider checkpoint (`CP 1`, `CP 2`, `CP 3`). Respawning (including nudged `DBG` checkpoints via `2`) always restores the exact polarity for that `x` position (`getExpectedGravityAtX`).
 
+## Level 6 Current Summary
+
+- **File:** `src/levels/level6.ts` (`06 // ORBITAL ASCENT`)
+- **Mode / Theme / Track:** `climb` (automatic vertical climb with left/right steering) · `orbital-ascent` (continuous sky-to-pitch-black atmosphere fade from bright sunlit Troposphere through Stratosphere & Karman Line to `#000000` Deep Space with clouds fading out, curved Earth limb receding, and twinkling stars fading in) · 132 BPM G-minor cosmic synthwave (`orbital-ascent`)
+- **Duration & Checkpoints:** Exactly `60.0` seconds (`33` bars at 132 BPM, `24,000` px at `400` px/s) with **3 checkpoints** at `15.0` s (Stratosphere), `30.0` s (Karman Line — exact start of moving obstacles), and `45.0` s (Deep Space).
+- **Controls:** Craft climbs automatically at `400` px/s inside a centred `560` px vertical launch shaft (auto-scaled on narrow mobile portrait screens). Desktop steers with `ArrowLeft` / `ArrowRight` (or `A` / `D`); mobile and tablet display two dedicated on-screen `◀` / `▶` buttons (`#climb-touch-controls`) positioned cleanly above the bottom-left FPS meter.
+- **Moving Obstacles (Second Half, 30–60 s):** Combines oscillating orbital shuttles (`oscillate-block`), swaying full-width gates (`oscillate-gate`), and repeating wrapping conveyor gates (`wrap-gate`, with animated directional chevrons inside the bars). Every `wrap-gate` strictly enforces `cycleWidth <= corridorWidthPx - gapWidth - 10` so a full-width viable gap (`>= 152` px) is mathematically guaranteed to exist inside the corridor at every millisecond.
+
 ## Planned Future Flight Mechanics (Backlog — Do Not Implement Until Asked)
 
 Remember these mechanics for later Flappy-Bird-style flight levels:
 
 1. Sections with stronger or weaker gravity.
-2. Moving obstacles.
-3. Sections where the camera rotates (e.g. rocking 45 degrees back and forth).
-4. Collectibles on each level (collect 3 to earn an extra life).
-5. Sections where the booster is unavailable, requiring the player to gain enough altitude beforehand to glide through.
-6. Winning and deploying ad-hoc player checkpoints (using the `c` key) after clearing hard sections — unlike the permanent debug checkpoint (`1`), these ad-hoc checkpoints disappear once the player loses all of their lives.
+2. Sections where the camera rotates (e.g. rocking 45 degrees back and forth).
+3. Collectibles on each level (collect 3 to earn an extra life).
+4. Sections where the booster is unavailable, requiring the player to gain enough altitude beforehand to glide through.
+5. Winning and deploying ad-hoc player checkpoints (using the `c` key) after clearing hard sections — unlike the permanent debug checkpoint (`1`), these ad-hoc checkpoints disappear once the player loses all of their lives.
 
 ## Testing & Verification
 

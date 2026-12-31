@@ -1,3 +1,4 @@
+import { getClimbSolidSegments } from './climbMotion';
 import type {
   Checkpoint,
   GravityBoundary,
@@ -87,6 +88,10 @@ export class GameRenderer {
   render(frame: RenderFrameInput): void {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (frame.level.mode === 'climb') {
+      this.renderClimbScene(frame);
+      return;
+    }
     const { width, height } = this;
     const groundY = this.getGroundYForLevel(frame.level);
     const worldTheme: WorldTheme = frame.level.worldTheme ?? 'neon-circuit';
@@ -2818,5 +2823,495 @@ export class GameRenderer {
     const fpsLabel = fps > 0 ? fps.toFixed(0) : '60';
     ctx.fillText(`FPS:${fpsLabel} · ${frameTimeMs.toFixed(1)}ms`, x + 8, y + boxH * 0.5 + 0.5);
     ctx.restore();
+  }
+
+  // ==================== VERTICAL ORBITAL CLIMB RENDERER (LEVEL 6+) ====================
+
+  private lerpRgb(
+    stops: Array<{ p: number; r: number; g: number; b: number }>,
+    progress: number,
+  ): string {
+    const p = Math.max(0, Math.min(1, progress));
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stops[i];
+      const b = stops[i + 1];
+      if (p >= a.p && p <= b.p) {
+        const t = (p - a.p) / Math.max(0.0001, b.p - a.p);
+        const r = Math.round(a.r + (b.r - a.r) * t);
+        const g = Math.round(a.g + (b.g - a.g) * t);
+        const bl = Math.round(a.b + (b.b - a.b) * t);
+        return `rgb(${r}, ${g}, ${bl})`;
+      }
+    }
+    const last = stops[stops.length - 1];
+    return `rgb(${last.r}, ${last.g}, ${last.b})`;
+  }
+
+  private renderClimbScene(frame: RenderFrameInput): void {
+    const ctx = this.ctx;
+    const { width, height } = this;
+    const cfg = frame.level.climbConfig ?? {
+      corridorWidthPx: 560,
+      steerAccel: 2900,
+      steerFriction: 2500,
+      maxLateralSpeed: 440,
+      spawnLateralX: 260,
+    };
+    const corridorW = cfg.corridorWidthPx;
+    const progress = Math.max(0, Math.min(1, frame.cameraX / Math.max(1, frame.level.lengthPx)));
+
+    // 1. Continuous atmosphere-to-pitch-black sky gradient
+    const skyTopStops = [
+      { p: 0.0, r: 36, g: 132, b: 232 },  // bright daylight troposphere
+      { p: 0.25, r: 14, g: 52, b: 130 },  // stratosphere cobalt
+      { p: 0.5, r: 6, g: 15, b: 46 },     // mesosphere twilight
+      { p: 0.75, r: 2, g: 4, b: 14 },     // thermosphere edge
+      { p: 0.9, r: 0, g: 0, b: 0 },       // pitch-black deep space
+      { p: 1.0, r: 0, g: 0, b: 0 },
+    ];
+    const skyBotStops = [
+      { p: 0.0, r: 132, g: 212, b: 255 }, // sunlit lower atmosphere
+      { p: 0.25, r: 42, g: 112, b: 204 }, // mid stratosphere
+      { p: 0.5, r: 16, g: 40, b: 96 },    // deep indigo
+      { p: 0.75, r: 5, g: 10, b: 28 },    // fading atmospheric limb
+      { p: 0.9, r: 0, g: 0, b: 0 },       // pure black space
+      { p: 1.0, r: 0, g: 0, b: 0 },
+    ];
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+    skyGrad.addColorStop(0, this.lerpRgb(skyTopStops, progress));
+    skyGrad.addColorStop(1, this.lerpRgb(skyBotStops, progress));
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.translate(frame.shakeX, frame.shakeY);
+
+    // 2. Twinkling deep-space stars fading in continuously as atmosphere thins (20% -> 90%)
+    const starVis = Math.max(0, Math.min(1, (progress - 0.16) / 0.62));
+    if (starVis > 0.01) {
+      ctx.save();
+      for (let i = 0; i < 95; i++) {
+        const layer = i % 3;
+        const parallax = 0.04 + layer * 0.05;
+        const sx = ((i * 173.7 + 41) % 1000) * 0.001 * width;
+        const sy =
+          (((i * 97.3 + frame.cameraX * parallax) % (height + 40)) + (height + 40)) % (height + 40) - 20;
+        const twinkle = 0.55 + 0.45 * Math.sin(frame.time * (2.2 + (i % 5) * 0.7) + i);
+        const radius = layer === 2 ? 1.8 : layer === 1 ? 1.3 : 0.9;
+        ctx.globalAlpha = starVis * twinkle * (0.45 + layer * 0.22);
+        ctx.fillStyle = i % 9 === 0 ? '#a5f3fc' : i % 13 === 0 ? '#fde68a' : '#ffffff';
+        ctx.beginPath();
+        ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 3. Soft atmospheric clouds scrolling downward in the lower atmosphere (fades out by 45%)
+    const cloudVis = Math.max(0, 1 - progress / 0.44);
+    if (cloudVis > 0.01) {
+      ctx.save();
+      for (let i = 0; i < 14; i++) {
+        const cx = ((i * 211 + 55) % (width + 180)) - 90;
+        const cy =
+          (((i * 149 + frame.cameraX * (0.18 + (i % 3) * 0.06)) % (height + 240)) + (height + 240)) %
+            (height + 240) -
+          120;
+        const rw = 85 + (i % 4) * 34;
+        const rh = 24 + (i % 3) * 10;
+        ctx.globalAlpha = cloudVis * (0.14 + (i % 3) * 0.06);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx - rw * 0.42, cy + 6, rw * 0.62, rh * 0.78, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx + rw * 0.44, cy + 4, rw * 0.56, rh * 0.75, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 4. Curved blue Earth atmospheric limb receding beneath you (35% -> 82%)
+    if (progress > 0.28 && progress < 0.86) {
+      const limbAlpha =
+        progress < 0.55
+          ? (progress - 0.28) / 0.27
+          : Math.max(0, 1 - (progress - 0.55) / 0.31);
+      const limbDrop = (progress - 0.28) * 360;
+      const arcR = Math.max(width * 1.15, 920);
+      const arcCenterY = height + arcR - 110 + limbDrop;
+      ctx.save();
+      ctx.globalAlpha = limbAlpha * 0.45;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 28;
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(width * 0.5, arcCenterY, arcR, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. Responsive centred vertical launch corridor transform
+    const scale = width < corridorW + 28 ? Math.max(0.5, (width - 20) / corridorW) : 1;
+    const scaledW = corridorW * scale;
+    const corrLeft = (width - scaledW) * 0.5;
+    // Player sits cleanly at ~77% down the screen so you see abundant incoming obstacles above!
+    const playerScreenAnchorY = height * 0.77;
+    const altToScreenY = (alt: number) => playerScreenAnchorY - (alt - frame.cameraX) * scale;
+
+    ctx.save();
+    ctx.translate(corrLeft, 0);
+
+    // Translucent dark shaft backing so obstacles remain ultra-crisp against bright clouds & black space
+    ctx.fillStyle = progress < 0.4 ? 'rgba(6, 18, 42, 0.24)' : 'rgba(4, 9, 22, 0.34)';
+    ctx.fillRect(0, 0, scaledW, height);
+
+    // Scrolling subtle altitude guide lines inside the shaft
+    const gridSpacingAlt = 140;
+    const firstGridAlt = Math.floor((frame.cameraX - 300) / gridSpacingAlt) * gridSpacingAlt;
+    const maxVisAlt = frame.cameraX + (playerScreenAnchorY + 120) / scale;
+    ctx.strokeStyle = progress < 0.5 ? 'rgba(186, 230, 253, 0.14)' : 'rgba(56, 232, 255, 0.12)';
+    ctx.lineWidth = 1;
+    for (let alt = firstGridAlt; alt <= maxVisAlt; alt += gridSpacingAlt) {
+      if (alt < 0) continue;
+      const sy = altToScreenY(alt);
+      if (sy < -10 || sy > height + 10) continue;
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.lineTo(scaledW, sy);
+      ctx.stroke();
+    }
+
+    // Glowing vertical left & right launch corridor guide rails
+    const railCol = frame.zone.accent;
+    ctx.save();
+    ctx.strokeStyle = railCol;
+    ctx.shadowColor = railCol;
+    ctx.shadowBlur = 12 + frame.beatPulse * 6;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, height);
+    ctx.moveTo(scaledW, 0);
+    ctx.lineTo(scaledW, height);
+    ctx.stroke();
+    ctx.restore();
+
+    // 6. Horizontal Checkpoint Beams (CP 1, CP 2, CP 3, and optional amber DBG)
+    for (const cp of frame.level.checkpoints) {
+      const sy = altToScreenY(cp.x);
+      if (sy < -40 || sy > height + 40) continue;
+      const isDebug = Boolean(cp.isDebug);
+      const col = isDebug ? '#ffbe0b' : cp.activated ? '#00f5a0' : '#38e8ff';
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = cp.activated ? 2.8 : 2;
+      if (isDebug) ctx.setLineDash([10, 6]);
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.lineTo(scaledW, sy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Side badge pill
+      ctx.shadowBlur = 0;
+      ctx.font = '700 11px Satoshi, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isDebug ? 'rgba(40, 24, 4, 0.9)' : 'rgba(6, 16, 34, 0.88)';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(scaledW * 0.5 - 32, sy - 11, 64, 22, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isDebug ? '#ffe066' : cp.activated ? '#00f5a0' : '#e8f8ff';
+      ctx.fillText(cp.label, scaledW * 0.5, sy + 0.5);
+      ctx.restore();
+    }
+
+    // 7. Horizontal Orbital Finish Portal at altitude = lengthPx
+    const portalY = altToScreenY(frame.level.lengthPx);
+    if (portalY > -120 && portalY < height + 120) {
+      ctx.save();
+      const grad = ctx.createLinearGradient(0, portalY - 28, 0, portalY + 28);
+      grad.addColorStop(0, 'rgba(0, 245, 160, 0)');
+      grad.addColorStop(0.5, 'rgba(0, 245, 160, 0.45)');
+      grad.addColorStop(1, 'rgba(0, 245, 160, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, portalY - 28, scaledW, 56);
+
+      ctx.strokeStyle = '#00f5a0';
+      ctx.shadowColor = '#00f5a0';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(0, portalY);
+      ctx.lineTo(scaledW, portalY);
+      ctx.stroke();
+
+      ctx.font = '800 13px "Cabinet Grotesk", Satoshi, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✦  ORBITAL WARP PORTAL  ✦', scaledW * 0.5, portalY - 20);
+      ctx.restore();
+    }
+
+    // 8. Obstacles (static orbital girders, oscillating shuttles/gates, repeating wrap conveyors)
+    const minVisAlt = frame.cameraX - (height - playerScreenAnchorY + 120) / scale;
+    for (const obs of frame.level.obstacles) {
+      if (obs.x + obs.w < minVisAlt) continue;
+      if (obs.x > maxVisAlt) break;
+
+      const syBottom = altToScreenY(obs.x);
+      const syTop = altToScreenY(obs.x + obs.w);
+      const barH = Math.max(4, syBottom - syTop);
+      const segs = getClimbSolidSegments(obs, frame.time, corridorW);
+      const motion = obs.climbMotion;
+      const isWrap = motion?.kind === 'wrap-gate';
+      const isOsc = motion?.kind === 'oscillate-block' || motion?.kind === 'oscillate-gate';
+
+      const strokeCol = isWrap ? '#ff9e2c' : isOsc ? '#c084fc' : frame.zone.accent;
+      const capCol = isWrap ? '#ff4d6d' : isOsc ? '#38e8ff' : frame.zone.accentSecondary;
+
+      for (const [s0, s1] of segs) {
+        const bx = s0 * scale;
+        const bw = (s1 - s0) * scale;
+        if (bw <= 2) continue;
+
+        ctx.save();
+        const bodyGrad = ctx.createLinearGradient(bx, syTop, bx, syBottom);
+        if (isWrap) {
+          bodyGrad.addColorStop(0, '#2c1322');
+          bodyGrad.addColorStop(1, '#180914');
+        } else if (isOsc) {
+          bodyGrad.addColorStop(0, '#1e1038');
+          bodyGrad.addColorStop(1, '#0e0820');
+        } else {
+          bodyGrad.addColorStop(0, '#10243d');
+          bodyGrad.addColorStop(1, '#071120');
+        }
+        ctx.fillStyle = bodyGrad;
+        ctx.fillRect(bx, syTop, bw, barH);
+
+        // Directional conveyor chevron pips inside wrapping gates so shift direction is instant to read!
+        if (isWrap && motion.kind === 'wrap-gate' && bw > 26) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(bx + 3, syTop + 2, bw - 6, barH - 4);
+          ctx.clip();
+          const dir = motion.speedPx < 0 ? -1 : 1;
+          const shift = (((frame.time * Math.abs(motion.speedPx) * 0.65) % 28) * dir + 28) % 28;
+          ctx.strokeStyle = 'rgba(255, 209, 102, 0.6)';
+          ctx.lineWidth = 2;
+          const cy = syTop + barH * 0.5;
+          for (let cx = bx - 28 + shift; cx < bx + bw + 28; cx += 28) {
+            ctx.beginPath();
+            ctx.moveTo(cx - dir * 5, cy - 6);
+            ctx.lineTo(cx + dir * 4, cy);
+            ctx.lineTo(cx - dir * 5, cy + 6);
+            ctx.stroke();
+          }
+          ctx.restore();
+        } else if (isOsc && bw > 24) {
+          // Pulsing horizontal core beam on oscillating drones/gates
+          ctx.fillStyle = 'rgba(192, 132, 252, 0.32)';
+          ctx.fillRect(bx + 8, syTop + barH * 0.5 - 2, Math.max(2, bw - 16), 4);
+        }
+
+        // Crisp neon perimeter + glowing lateral gap-edge end caps
+        ctx.strokeStyle = strokeCol;
+        ctx.shadowColor = strokeCol;
+        ctx.shadowBlur = 8 + frame.beatPulse * 5;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx + 1, syTop + 1, bw - 2, barH - 2);
+
+        ctx.fillStyle = capCol;
+        ctx.shadowColor = capCol;
+        ctx.shadowBlur = 8;
+        if (s0 > 1) ctx.fillRect(bx, syTop, 4, barH);
+        if (s1 < corridorW - 1) ctx.fillRect(bx + bw - 4, syTop, 4, barH);
+        ctx.restore();
+      }
+    }
+
+    // 9. Player Vertical Rocket Craft + Exhaust Trail
+    const p = frame.player;
+    const pSize = p.size * scale;
+    const half = pSize * 0.5;
+    if (p.alive || frame.rewindMode === 'rewinding') {
+      // Exhaust trail
+      if (p.trail.length > 1 && frame.rewindMode !== 'rewinding') {
+        ctx.save();
+        for (let i = 0; i < p.trail.length; i++) {
+          const pt = p.trail[i];
+          const ratio = i / p.trail.length;
+          const tx = (pt.y + p.size * 0.5) * scale;
+          const ty = altToScreenY(pt.x) + half;
+          const r = (4 + ratio * 10) * scale;
+          ctx.globalAlpha = ratio * 0.36;
+          ctx.fillStyle = i % 2 === 0 ? '#38e8ff' : '#ffd166';
+          ctx.beginPath();
+          ctx.arc(tx, ty, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      const cx = (p.y + p.size * 0.5) * scale;
+      const cy = altToScreenY(p.x + p.size * 0.5);
+
+      // Checkpoint 1s hold ready ring
+      if (frame.rewindMode === 'hold' && frame.holdRemaining > 0) {
+        ctx.save();
+        const prog = Math.max(0, Math.min(1, frame.holdRemaining));
+        ctx.strokeStyle = '#00f5a0';
+        ctx.shadowColor = '#00f5a0';
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, half + 10 + prog * 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - prog));
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (frame.rewindMode === 'rewinding') ctx.globalAlpha = 0.78;
+      ctx.rotate(p.rotation);
+
+      // Twin continuous downward plasma rocket jets
+      if (frame.rewindMode !== 'rewinding') {
+        const flicker = 0.85 + 0.25 * Math.sin(frame.time * 62) + 0.12 * Math.cos(frame.time * 97);
+        const jetLen = (24 + frame.beatPulse * 10) * flicker * scale;
+        const nozzleOffsets = [-half * 0.48, half * 0.48];
+        for (const nx of nozzleOffsets) {
+          ctx.save();
+          ctx.shadowColor = '#38e8ff';
+          ctx.shadowBlur = 14;
+          ctx.fillStyle = '#00b4d8';
+          ctx.beginPath();
+          ctx.moveTo(nx - 6 * scale, half);
+          ctx.lineTo(nx, half + jetLen);
+          ctx.lineTo(nx + 6 * scale, half);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#ffd166';
+          ctx.beginPath();
+          ctx.moveTo(nx - 3.5 * scale, half);
+          ctx.lineTo(nx, half + jetLen * 0.65);
+          ctx.lineTo(nx + 3.5 * scale, half);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(nx - 1.8 * scale, half);
+          ctx.lineTo(nx, half + jetLen * 0.35);
+          ctx.lineTo(nx + 1.8 * scale, half);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Sleek cyber-rocket fuselage (pointed nose + swept side fins + glowing cockpit visor)
+      ctx.shadowColor = '#38e8ff';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#0d1b38';
+      ctx.strokeStyle = '#38e8ff';
+      ctx.lineWidth = 2.2;
+
+      // Swept fins
+      ctx.beginPath();
+      ctx.moveTo(-half, half * 0.25);
+      ctx.lineTo(-half - 7 * scale, half);
+      ctx.lineTo(-half * 0.5, half);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(half, half * 0.25);
+      ctx.lineTo(half + 7 * scale, half);
+      ctx.lineTo(half * 0.5, half);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Main pointed craft body
+      ctx.beginPath();
+      ctx.moveTo(0, -half - 7 * scale);
+      ctx.lineTo(half * 0.85, -half * 0.2);
+      ctx.lineTo(half * 0.85, half);
+      ctx.lineTo(-half * 0.85, half);
+      ctx.lineTo(-half * 0.85, -half * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing cyber cockpit core
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#e0faff';
+      ctx.beginPath();
+      ctx.roundRect(-half * 0.42, -half * 0.25, half * 0.84, half * 0.52, 4 * scale);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // 10. Altitude km gauge along right rail
+    if (width - (corrLeft + scaledW) > 74) {
+      const km = Math.round(progress * 120);
+      ctx.save();
+      ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = progress < 0.35 ? 'rgba(255, 255, 255, 0.92)' : 'rgba(165, 243, 252, 0.86)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`ALT ${String(km).padStart(3, '0')} KM`, scaledW + 14, height * 0.5);
+      ctx.restore();
+    }
+
+    ctx.restore(); // end corridor translate
+
+    // 11. Orbital Warp Finale flash when finishing
+    if (frame.finishProgress > 0) {
+      ctx.save();
+      const fp = frame.finishProgress;
+      const ringR = 30 + fp * Math.max(width, height) * 0.7;
+      ctx.strokeStyle = '#00f5a0';
+      ctx.shadowColor = '#00f5a0';
+      ctx.shadowBlur = 24;
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = Math.max(0, 1 - fp * 0.85);
+      ctx.beginPath();
+      ctx.arc(width * 0.5, height * 0.4, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (fp > 0.35) {
+        const emAlpha = Math.min(1, (fp - 0.35) / 0.25);
+        ctx.globalAlpha = emAlpha;
+        ctx.font = '800 32px "Cabinet Grotesk", Satoshi, sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = '#38e8ff';
+        ctx.shadowBlur = 20;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('ORBIT ACHIEVED', width * 0.5, height * 0.4);
+      }
+      ctx.restore();
+    }
+
+    ctx.restore(); // end shake translate
+
+    if (frame.rewindMode === 'rewinding') {
+      this.drawRewindOverlay(ctx, width, height, frame.time);
+    }
+    this.drawDebugOverlay(ctx, height, frame.fps, frame.frameTimeMs);
   }
 }

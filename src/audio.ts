@@ -169,6 +169,39 @@ const FLUX_LEAD_4: Array<number | null> = [
   84, null, 87, 84, 86, null, 84, 80, 79, null, 82, 84, 87, null, 84, null,
 ];
 
+// ---------- TRACK 6: ORBITAL ASCENT (132 BPM, G Minor Cosmic Space-Launch Synthwave) ----------
+// Progression A (Lower Atmosphere Zones 1 & 2): Gm -> Eb -> Bb -> F
+const ORBIT_PROG_A = [
+  { root: 43, chord: [55, 58, 62, 67] }, // Gm
+  { root: 39, chord: [51, 55, 58, 63] }, // Eb
+  { root: 34, chord: [46, 50, 53, 58] }, // Bb
+  { root: 41, chord: [53, 57, 60, 65] }, // F
+];
+
+// Progression B (Upper Atmosphere & Deep Space Zones 3 & 4): Cm -> Eb -> Gm -> D
+const ORBIT_PROG_B = [
+  { root: 36, chord: [48, 51, 55, 60] }, // Cm
+  { root: 39, chord: [51, 55, 58, 63] }, // Eb
+  { root: 43, chord: [55, 58, 62, 67] }, // Gm
+  { root: 38, chord: [50, 54, 57, 62] }, // D
+];
+
+const ORBIT_ARP_ORDER = [0, 1, 2, 3, 2, 1, 3, 2, 0, 2, 3, 1, 2, 3, 2, 1];
+const ORBIT_BASS_STEPS = new Set([0, 2, 4, 7, 8, 10, 12, 14]);
+
+const ORBIT_LEAD_1: Array<number | null> = [
+  79, null, 82, null, 86, null, 82, null, 81, null, 79, null, 77, null, null, null,
+];
+const ORBIT_LEAD_2: Array<number | null> = [
+  82, null, 86, null, 89, null, 86, 82, 84, null, 82, null, 79, null, 77, null,
+];
+const ORBIT_LEAD_3: Array<number | null> = [
+  86, null, 89, null, 91, null, 89, 86, 84, null, 86, null, 89, null, 86, null,
+];
+const ORBIT_LEAD_4: Array<number | null> = [
+  91, null, 94, 91, 93, null, 91, 89, 86, null, 89, 91, 94, null, 91, null,
+];
+
 export class CyberAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -522,41 +555,57 @@ export class CyberAudioEngine {
     const isCryo = this.musicTrack === 'cryo-spire';
     const isPhase = this.musicTrack === 'phase-rift';
     const isFlux = this.musicTrack === 'flux-corridor';
-    const prog = isFlux
-      ? zoneIndex % 2 === 1
-        ? FLUX_PROG_B
-        : FLUX_PROG_A
-      : isPhase
-        ? zoneIndex === 2
-          ? PHASE_PROG_B
-          : PHASE_PROG_A
-        : isCryo
+    const isOrbit = this.musicTrack === 'orbital-ascent';
+    const prog = isOrbit
+      ? zoneIndex >= 2
+        ? ORBIT_PROG_B
+        : ORBIT_PROG_A
+      : isFlux
+        ? zoneIndex % 2 === 1
+          ? FLUX_PROG_B
+          : FLUX_PROG_A
+        : isPhase
           ? zoneIndex === 2
-            ? CRYO_PROG_B
-            : CRYO_PROG_A
-          : isSolar
-            ? zoneIndex === 1
-              ? SOLAR_PROG_B
-              : SOLAR_PROG_A
-            : zoneIndex === 3
-              ? PROG_B
-              : PROG_A;
+            ? PHASE_PROG_B
+            : PHASE_PROG_A
+          : isCryo
+            ? zoneIndex === 2
+              ? CRYO_PROG_B
+              : CRYO_PROG_A
+            : isSolar
+              ? zoneIndex === 1
+                ? SOLAR_PROG_B
+                : SOLAR_PROG_A
+              : zoneIndex === 3
+                ? PROG_B
+                : PROG_A;
     const chordObj = prog[bar % prog.length];
 
     // Pick actual song note (lead if present, otherwise arp) pitched slightly up for fast-rewind tape feel
     const arpIdx = (
-      isFlux
-        ? FLUX_ARP_ORDER
-        : isPhase
-          ? PHASE_ARP_ORDER
-          : isCryo
-            ? CRYO_ARP_ORDER
-            : isSolar
-              ? SOLAR_ARP_ORDER
-              : ARP_ORDER
+      isOrbit
+        ? ORBIT_ARP_ORDER
+        : isFlux
+          ? FLUX_ARP_ORDER
+          : isPhase
+            ? PHASE_ARP_ORDER
+            : isCryo
+              ? CRYO_ARP_ORDER
+              : isSolar
+                ? SOLAR_ARP_ORDER
+                : ARP_ORDER
     )[stepInBar];
     let leadPattern: Array<number | null> | null = null;
-    if (isFlux) {
+    if (isOrbit) {
+      leadPattern =
+        zoneIndex === 0
+          ? ORBIT_LEAD_1
+          : zoneIndex === 1
+            ? ORBIT_LEAD_2
+            : zoneIndex === 2
+              ? ORBIT_LEAD_3
+              : ORBIT_LEAD_4;
+    } else if (isFlux) {
       leadPattern =
         zoneIndex === 0
           ? FLUX_LEAD_1
@@ -701,6 +750,10 @@ export class CyberAudioEngine {
     }
     if (this.musicTrack === 'flux-corridor') {
       this.scheduleFluxCorridorStep(step, time, stepDur);
+      return;
+    }
+    if (this.musicTrack === 'orbital-ascent') {
+      this.scheduleOrbitalAscentStep(step, time, stepDur);
       return;
     }
 
@@ -1065,6 +1118,78 @@ export class CyberAudioEngine {
         [chordObj.chord[0] + 12, chordObj.chord[2] + (isInvertedSector ? 24 : 12)],
         stepDur * 16,
         0.052,
+      );
+    }
+  }
+
+  /**
+   * Level 6 distinct cyber-space track: 132 BPM G minor Orbital Ascent synthwave.
+   * Bright soaring launchpad arpeggios gradually opening into shimmering deep-space pads & driving orbital bass.
+   */
+  private scheduleOrbitalAscentStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(3, zoneIndex);
+
+    const prog = zoneIndex >= 2 ? ORBIT_PROG_B : ORBIT_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Driving 4-on-the-floor launch kick
+    if (stepInBar % 4 === 0) {
+      this.triggerKick(time, zoneIndex >= 2 ? 0.56 : 0.48);
+    }
+
+    // 2. Crisp snare on beats 2 & 4 (from Bar 1 onward)
+    if (bar >= 1 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 2 ? 0.28 : 0.22);
+    }
+
+    // 3. Shimmering 16th-note space hi-hats
+    const openOffbeat = stepInBar % 4 === 2;
+    this.triggerHat(time, openOffbeat ? 0.125 : 0.042, openOffbeat ? 0.075 : 0.02);
+
+    // 4. Rolling G-minor rocket bassline
+    if (ORBIT_BASS_STEPS.has(stepInBar)) {
+      const lift = stepInBar === 7 || stepInBar === 14;
+      const bassMidi = chordObj.root + (lift ? 12 : 0);
+      const cutoff = 1250 + zoneIndex * 240;
+      this.triggerBass(time, midiToFreq(bassMidi), stepDur * 1.0, cutoff);
+    }
+
+    // 5. Soaring ascending cosmic arpeggio (climbs +1 octave higher in Deep Space!)
+    const arpIdx = ORBIT_ARP_ORDER[stepInBar];
+    const arpOct = zoneIndex >= 3 && stepInBar % 2 === 0 ? 24 : 12;
+    this.triggerArp(time, midiToFreq(chordObj.chord[arpIdx] + arpOct), stepDur * 0.9, 0.12);
+
+    // 6. Uplifting orbital lead melody (from Bar 2 onward)
+    if (bar >= 2) {
+      const pattern =
+        zoneIndex === 0
+          ? ORBIT_LEAD_1
+          : zoneIndex === 1
+            ? ORBIT_LEAD_2
+            : zoneIndex === 2
+              ? ORBIT_LEAD_3
+              : ORBIT_LEAD_4;
+      const leadMidi = pattern[stepInBar];
+      if (leadMidi !== null) {
+        const lift = bar % 4 === 3 && stepInBar >= 10 ? 2 : 0;
+        this.triggerLead(time, midiToFreq(leadMidi + lift), stepDur * 1.9, zoneIndex === 3 ? 0.155 : 0.125);
+      }
+    }
+
+    // 7. Lush wide cosmic pad chord every 2 bars (stronger in upper atmosphere & space)
+    if (stepInBar === 0 && bar % 2 === 0) {
+      this.triggerPadChord(
+        time,
+        [chordObj.chord[0] + 12, chordObj.chord[2] + 12, chordObj.chord[3] + 12],
+        stepDur * 16,
+        0.045 + zoneIndex * 0.009,
       );
     }
   }

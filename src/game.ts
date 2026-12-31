@@ -1,4 +1,5 @@
 import { CyberAudioEngine } from './audio';
+import { getClimbSolidSegments } from './climbMotion';
 import {
   LEVELS,
   getDefaultSelectedLevelId,
@@ -12,6 +13,7 @@ import { GameRenderer } from './renderer';
 import { loadSaveData, persistSaveData } from './storage';
 import type {
   Checkpoint,
+  ClimbPhysicsConfig,
   FlightPhysicsConfig,
   GameScreen,
   LevelDefinition,
@@ -41,6 +43,14 @@ const DEFAULT_FLIGHT_CONFIG: FlightPhysicsConfig = {
   ceilingHeightPx: 484,
   spawnY: 218,
   lethalBounds: true,
+};
+
+const DEFAULT_CLIMB_CONFIG: ClimbPhysicsConfig = {
+  corridorWidthPx: 560,
+  steerAccel: 2900,
+  steerFriction: 2500,
+  maxLateralSpeed: 440,
+  spawnLateralX: 260,
 };
 
 const IMPACT_PAUSE_SECONDS = 0.28;
@@ -117,6 +127,8 @@ export class PulseVectorGame {
   private jumpHeld = false;
   private jumpJustPressed = false;
   private orbConsumedOnPress = false;
+  private steerLeftHeld = false;
+  private steerRightHeld = false;
 
   // Loop & FPS tracking
   private rafId: number | null = null;
@@ -149,6 +161,9 @@ export class PulseVectorGame {
   private readonly toastEl: HTMLElement;
   private readonly toastTitleEl: HTMLElement;
   private readonly toastSubEl: HTMLElement;
+  private readonly climbTouchControlsEl: HTMLElement;
+  private readonly climbLeftBtn: HTMLButtonElement;
+  private readonly climbRightBtn: HTMLButtonElement;
 
   private readonly welcomeScreenEl: HTMLElement;
   private readonly welcomeMuteBtn: HTMLButtonElement;
@@ -195,6 +210,9 @@ export class PulseVectorGame {
     this.toastEl = this.getEl('status-toast');
     this.toastTitleEl = this.getEl('status-toast-title');
     this.toastSubEl = this.getEl('status-toast-sub');
+    this.climbTouchControlsEl = this.getEl('climb-touch-controls');
+    this.climbLeftBtn = this.getEl<HTMLButtonElement>('climb-left-btn');
+    this.climbRightBtn = this.getEl<HTMLButtonElement>('climb-right-btn');
 
     this.welcomeScreenEl = this.getEl('welcome-screen');
     this.welcomeMuteBtn = this.getEl<HTMLButtonElement>('welcome-mute-btn');
@@ -254,18 +272,45 @@ export class PulseVectorGame {
     return {
       ...def,
       flightConfig: def.flightConfig ? { ...def.flightConfig } : undefined,
+      climbConfig: def.climbConfig ? { ...def.climbConfig } : undefined,
       routeMarkers: def.routeMarkers ? def.routeMarkers.map((m) => ({ ...m })) : undefined,
       gravityBoundaries: def.gravityBoundaries
         ? def.gravityBoundaries.map((b) => ({ ...b }))
         : undefined,
       checkpoints: def.checkpoints.map((c) => ({ ...c, activated: false })),
       zones: def.zones.map((z) => ({ ...z })),
-      obstacles: def.obstacles.map((o) => ({ ...o, triggered: false })),
+      obstacles: def.obstacles.map((o) => ({
+        ...o,
+        triggered: false,
+        climbMotion: o.climbMotion ? { ...o.climbMotion } : undefined,
+      })),
     };
   }
 
   private getFlightConfig(): FlightPhysicsConfig {
     return this.level.flightConfig ?? DEFAULT_FLIGHT_CONFIG;
+  }
+
+  private getClimbConfig(): ClimbPhysicsConfig {
+    return this.level.climbConfig ?? DEFAULT_CLIMB_CONFIG;
+  }
+
+  private isTouchOrTabletDevice(): boolean {
+    return navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
+  }
+
+  private syncClimbTouchControls(): void {
+    const show =
+      this.level.mode === 'climb' &&
+      (this.screen === 'playing' || this.screen === 'respawning') &&
+      this.isTouchOrTabletDevice();
+    this.climbTouchControlsEl.classList.toggle('hidden', !show);
+    if (!show) {
+      this.steerLeftHeld = false;
+      this.steerRightHeld = false;
+      this.climbLeftBtn.classList.remove('active');
+      this.climbRightBtn.classList.remove('active');
+    }
   }
 
   private getDebugCheckpointIndex(): number {
@@ -284,6 +329,13 @@ export class PulseVectorGame {
   }
 
   private getSpawnY(checkpointIndex = -1): number {
+    if (this.level.mode === 'climb') {
+      if (checkpointIndex >= 0) {
+        const cp = this.level.checkpoints[checkpointIndex];
+        if (cp?.spawnY !== undefined) return cp.spawnY;
+      }
+      return this.getClimbConfig().spawnLateralX;
+    }
     if (this.level.mode !== 'flight') return 0;
     if (checkpointIndex >= 0) {
       const cp = this.level.checkpoints[checkpointIndex];
@@ -408,6 +460,22 @@ export class PulseVectorGame {
           return;
         }
 
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          if (this.level.mode === 'climb' && (this.screen === 'playing' || this.screen === 'respawning')) {
+            e.preventDefault();
+            this.steerLeftHeld = true;
+          }
+          return;
+        }
+
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          if (this.level.mode === 'climb' && (this.screen === 'playing' || this.screen === 'respawning')) {
+            e.preventDefault();
+            this.steerRightHeld = true;
+          }
+          return;
+        }
+
         if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
           if (this.screen === 'playing' || this.screen === 'respawning') {
             e.preventDefault();
@@ -426,6 +494,12 @@ export class PulseVectorGame {
     window.addEventListener(
       'keyup',
       (e) => {
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          this.steerLeftHeld = false;
+        }
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          this.steerRightHeld = false;
+        }
         if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
           this.jumpHeld = false;
           this.orbConsumedOnPress = false;
@@ -433,6 +507,40 @@ export class PulseVectorGame {
       },
       sig,
     );
+
+    // Mobile / tablet on-screen Left & Right steering buttons for vertical climb levels
+    const bindSteerButton = (btn: HTMLButtonElement, dir: 'left' | 'right') => {
+      const setHeld = (held: boolean) => {
+        if (dir === 'left') this.steerLeftHeld = held;
+        else this.steerRightHeld = held;
+        btn.classList.toggle('active', held);
+      };
+      btn.addEventListener(
+        'pointerdown',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.audio.unlock();
+          try {
+            btn.setPointerCapture(e.pointerId);
+          } catch {
+            // Synthetic PointerEvent without active pointerId
+          }
+          setHeld(true);
+        },
+        sig,
+      );
+      const release = (e: PointerEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setHeld(false);
+      };
+      btn.addEventListener('pointerup', release, sig);
+      btn.addEventListener('pointercancel', release, sig);
+      btn.addEventListener('lostpointercapture', () => setHeld(false), sig);
+    };
+    bindSteerButton(this.climbLeftBtn, 'left');
+    bindSteerButton(this.climbRightBtn, 'right');
 
     // Pointer / Touch jump on canvas (mobile/tablet tap on the FPS meter drops a debug checkpoint)
     this.canvas.addEventListener(
@@ -463,6 +571,10 @@ export class PulseVectorGame {
             this.placeDebugCheckpoint();
             return;
           }
+        }
+
+        if (this.level.mode === 'climb') {
+          return;
         }
 
         e.preventDefault();
@@ -660,7 +772,9 @@ export class PulseVectorGame {
     this.particles.clear();
     this.jumpHeld = false;
     this.jumpJustPressed = false;
-    this.cameraX = -this.getPlayerLeadOffset();
+    this.steerLeftHeld = false;
+    this.steerRightHeld = false;
+    this.cameraX = this.level.mode === 'climb' ? 0 : -this.getPlayerLeadOffset();
     this.cameraYOffset = 0;
     this.shakeTimer = 0;
     this.hideToast();
@@ -673,6 +787,16 @@ export class PulseVectorGame {
     this.pauseScreenEl.classList.add('hidden');
     this.victoryScreenEl.classList.add('hidden');
     this.hudEl.classList.remove('hidden');
+    this.syncClimbTouchControls();
+
+    if (this.level.mode === 'climb') {
+      this.showToast(
+        'ORBITAL ASCENT',
+        this.isTouchOrTabletDevice() ? 'Hold ◀ ▶ buttons to steer' : 'Use ◀ ▶ arrow keys to steer',
+        'info',
+        2.2,
+      );
+    }
 
     this.setupHudForLevel();
     this.updateHud();
@@ -719,6 +843,7 @@ export class PulseVectorGame {
     const cpX = Math.max(0, Math.min(this.level.lengthPx - 40, Math.round(p.x)));
     const zone = this.getCurrentZone(cpX);
     const isFlight = this.level.mode === 'flight';
+    const isClimb = this.level.mode === 'climb';
 
     const existingIdx = this.level.checkpoints.findIndex((c) => c.isDebug);
     const cpIndex = existingIdx >= 0 ? existingIdx : this.level.checkpoints.length;
@@ -740,6 +865,18 @@ export class PulseVectorGame {
         maxY: Math.min(cfg.ceilingHeightPx - 8, safeSpawnY + p.size + 38),
         spawnY: safeSpawnY,
         spawnGravityDirection: p.gravityDirection,
+        isDebug: true,
+      };
+    } else if (isClimb) {
+      const cfg = this.getClimbConfig();
+      const safeLateral = Math.max(8, Math.min(cfg.corridorWidthPx - p.size - 8, Math.round(p.y)));
+      cp = {
+        index: cpIndex,
+        x: cpX,
+        label: 'DBG',
+        zoneName: zone.name,
+        activated: true,
+        spawnY: safeLateral,
         isDebug: true,
       };
     } else {
@@ -860,6 +997,7 @@ export class PulseVectorGame {
     if (this.screen !== 'playing' && this.screen !== 'respawning') return;
     this.screen = 'paused';
     this.jumpHeld = false;
+    this.syncClimbTouchControls();
     this.audio.stopMusic();
     this.recordBestProgress();
 
@@ -874,6 +1012,7 @@ export class PulseVectorGame {
     this.pauseScreenEl.classList.add('hidden');
     if (this.rewindPhase !== 'none') {
       this.screen = 'respawning';
+      this.syncClimbTouchControls();
       if (this.rewindPhase === 'rewinding') {
         const remaining = Math.max(0.08, this.rewindDuration - this.rewindElapsed);
         this.audio.startRewindMusic(
@@ -885,6 +1024,7 @@ export class PulseVectorGame {
       return;
     }
     this.screen = 'playing';
+    this.syncClimbTouchControls();
     this.audio.startMusic(
       this.level.bpm,
       this.player.x / this.level.speed,
@@ -900,6 +1040,7 @@ export class PulseVectorGame {
     this.rewindPhase = 'none';
     this.holdTimer = 0;
     this.jumpHeld = false;
+    this.syncClimbTouchControls();
     this.hudEl.classList.add('hidden');
     this.pauseScreenEl.classList.add('hidden');
     this.victoryScreenEl.classList.add('hidden');
@@ -932,6 +1073,7 @@ export class PulseVectorGame {
 
     // Launch 3-act Finish Portal warp spectacle before showing the Victory modal
     this.screen = 'finishing';
+    this.syncClimbTouchControls();
     this.finishTimer = 0;
     this.finishStartX = this.player.x;
     this.finishStartY = this.player.y;
@@ -1139,6 +1281,10 @@ export class PulseVectorGame {
     // Active Gameplay ('playing')
     if (this.level.mode === 'flight') {
       this.stepFlightGameplay(dt);
+      return;
+    }
+    if (this.level.mode === 'climb') {
+      this.stepClimbGameplay(dt);
       return;
     }
 
@@ -1479,6 +1625,119 @@ export class PulseVectorGame {
     this.jumpJustPressed = false;
   }
 
+  /**
+   * Vertical Orbital Climb loop (Level 6+):
+   * - `player.x` tracks upward climb altitude (0..lengthPx) automatically at `level.speed`.
+   * - `player.y` tracks horizontal lateral offset inside [0, corridorWidthPx - size].
+   * - `player.vy` tracks lateral steering velocity controlled by ArrowLeft/ArrowRight (or mobile buttons).
+   * - Moving obstacles (oscillating blocks/gates & wrapping conveyor gates) use `getClimbSolidSegments`.
+   */
+  private stepClimbGameplay(dt: number): void {
+    const p = this.player;
+    const cfg = this.getClimbConfig();
+    const maxLat = cfg.corridorWidthPx - p.size;
+
+    if (p.respawnFlash > 0) {
+      p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
+    }
+
+    // 1. Lateral steering physics (smooth acceleration + crisp counter-steer / friction)
+    const steerDir = (this.steerRightHeld ? 1 : 0) - (this.steerLeftHeld ? 1 : 0);
+    if (steerDir !== 0) {
+      // Extra snappy turnaround when reversing steering direction
+      const reversing = (steerDir > 0 && p.vy < 0) || (steerDir < 0 && p.vy > 0);
+      const accel = reversing ? cfg.steerAccel * 1.65 : cfg.steerAccel;
+      p.vy += steerDir * accel * dt;
+      p.vy = Math.max(-cfg.maxLateralSpeed, Math.min(cfg.maxLateralSpeed, p.vy));
+    } else if (Math.abs(p.vy) > 1) {
+      const decel = cfg.steerFriction * dt;
+      if (Math.abs(p.vy) <= decel) p.vy = 0;
+      else p.vy -= Math.sign(p.vy) * decel;
+    } else {
+      p.vy = 0;
+    }
+
+    // 2. Automatic upward climb + lateral motion clamped smoothly to corridor rails
+    p.x += this.level.speed * dt;
+    p.y += p.vy * dt;
+    if (p.y < 0) {
+      p.y = 0;
+      if (p.vy < 0) p.vy = 0;
+    } else if (p.y > maxLat) {
+      p.y = maxLat;
+      if (p.vy > 0) p.vy = 0;
+    }
+    p.grounded = false;
+    p.thrusterActive = true;
+    p.thrusterPower = 1;
+
+    // 3. Banking tilt into left/right turns
+    const targetBank = (p.vy / cfg.maxLateralSpeed) * 0.28;
+    p.rotation += (targetBank - p.rotation) * Math.min(1, dt * 16);
+
+    // 4. Obstacle collision (static + oscillating + repeating wrap conveyors)
+    const inset = 6;
+    const pAltBot = p.x + inset;
+    const pAltTop = p.x + p.size - inset;
+    const pLatL = p.y + inset;
+    const pLatR = p.y + p.size - inset;
+
+    for (let i = 0; i < this.level.obstacles.length; i++) {
+      const obs = this.level.obstacles[i];
+      if (obs.x + obs.w < pAltBot - 10) continue;
+      if (obs.x > pAltTop + 10) break;
+
+      if (pAltTop > obs.x && pAltBot < obs.x + obs.w) {
+        const segs = getClimbSolidSegments(obs, this.elapsedTime, cfg.corridorWidthPx);
+        for (const [s0, s1] of segs) {
+          if (pLatR > s0 && pLatL < s1) {
+            this.handleObstacleHit();
+            this.jumpJustPressed = false;
+            return;
+          }
+        }
+      }
+    }
+
+    // 5. Rocket exhaust trail
+    this.trailTimer += dt;
+    if (this.trailTimer >= 0.022) {
+      this.trailTimer = 0;
+      p.trail.push({ x: p.x, y: p.y, alpha: 1 });
+      if (p.trail.length > 16) p.trail.shift();
+    }
+
+    // 6. Camera follows upward altitude cleanly
+    this.cameraX = p.x;
+    this.cameraYOffset = 0;
+
+    // 7. Checkpoints (DBG always keeps priority when deployed)
+    const hasDebugCp = this.getDebugCheckpointIndex() >= 0;
+    for (const cp of this.level.checkpoints) {
+      if (cp.activated || cp.isDebug) continue;
+      if (p.x >= cp.x && p.x <= cp.x + 120) {
+        cp.activated = true;
+        if (!hasDebugCp) {
+          this.activeCheckpointIndex = cp.index;
+        }
+        this.recordBestProgress();
+        this.audio.playCheckpoint();
+        this.showToast(`CHECKPOINT ${cp.index + 1} REACHED`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
+      }
+    }
+
+    // 8. Beat pulse & HUD update
+    this.audio.updateVisualPulse(dt, p.x / this.level.speed, true);
+    this.updateHud();
+
+    // 9. Orbital Finish Portal check
+    if (p.x >= this.level.lengthPx) {
+      this.completeLevel();
+    }
+
+    this.jumpJustPressed = false;
+  }
+
   private resolveObstacles(prevY: number): boolean {
     const p = this.player;
     const pLeft = p.x;
@@ -1732,7 +1991,8 @@ export class PulseVectorGame {
         this.player.gravityDirection = this.getExpectedGravityAtX(this.player.x);
       }
 
-      this.cameraX = this.player.x - this.getPlayerLeadOffset();
+      this.cameraX =
+        this.level.mode === 'climb' ? this.player.x : this.player.x - this.getPlayerLeadOffset();
       this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 10);
 
       // During a 0-lives reset, visibly deactivate standard checkpoints as we scroll back past them
@@ -1807,7 +2067,10 @@ export class PulseVectorGame {
     const spawnGravityDir = this.getSpawnGravityDirection(this.activeCheckpointIndex);
     this.player = this.createFreshPlayer(this.rewindTargetX, spawnY, spawnGravityDir);
     this.player.respawnFlash = 1;
-    this.cameraX = this.rewindTargetX - this.getPlayerLeadOffset();
+    this.cameraX =
+      this.level.mode === 'climb'
+        ? this.rewindTargetX
+        : this.rewindTargetX - this.getPlayerLeadOffset();
     this.cameraYOffset = 0;
 
     const zone = this.getCurrentZone(this.rewindTargetX);
@@ -1905,9 +2168,21 @@ export class PulseVectorGame {
     };
 
     win.render_game_to_text = () => {
-      const viewLeft = this.cameraX - 40;
-      const viewRight = this.cameraX + this.renderer.viewportWidth + 60;
-      const visibleObstacles: Array<{ type: Obstacle['type']; x: number; y: number; w: number; h: number }> = [];
+      const isClimb = this.level.mode === 'climb';
+      const climbCfg = isClimb ? this.getClimbConfig() : null;
+      const viewLeft = isClimb ? this.cameraX - 240 : this.cameraX - 40;
+      const viewRight = isClimb
+        ? this.cameraX + this.renderer.viewportHeight + 120
+        : this.cameraX + this.renderer.viewportWidth + 60;
+      const visibleObstacles: Array<{
+        type: Obstacle['type'];
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+        motion?: string;
+        segments?: Array<[number, number]>;
+      }> = [];
       for (const o of this.level.obstacles) {
         if (o.x + o.w < viewLeft) continue;
         if (o.x > viewRight) break;
@@ -1917,6 +2192,14 @@ export class PulseVectorGame {
           y: Math.round(o.y),
           w: o.w,
           h: o.h,
+          ...(isClimb && climbCfg
+            ? {
+                motion: o.climbMotion?.kind ?? 'static',
+                segments: getClimbSolidSegments(o, this.elapsedTime, climbCfg.corridorWidthPx).map(
+                  ([a, b]) => [Math.round(a), Math.round(b)] as [number, number],
+                ),
+              }
+            : {}),
         });
       }
 

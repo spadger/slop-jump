@@ -1,10 +1,22 @@
 export type GameScreen = 'welcome' | 'playing' | 'paused' | 'respawning' | 'finishing' | 'victory';
 
-export type LevelMode = 'runner' | 'flight';
+export type LevelMode = 'runner' | 'flight' | 'climb';
 
-export type WorldTheme = 'neon-circuit' | 'solar-forge' | 'cryo-spire' | 'void-prism' | 'flux-corridor';
+export type WorldTheme =
+  | 'neon-circuit'
+  | 'solar-forge'
+  | 'cryo-spire'
+  | 'void-prism'
+  | 'flux-corridor'
+  | 'orbital-ascent';
 
-export type MusicTrackId = 'neon-circuit' | 'solar-forge' | 'cryo-spire' | 'phase-rift' | 'flux-corridor';
+export type MusicTrackId =
+  | 'neon-circuit'
+  | 'solar-forge'
+  | 'cryo-spire'
+  | 'phase-rift'
+  | 'flux-corridor'
+  | 'orbital-ascent';
 
 export type ObstacleType =
   | 'spike'
@@ -16,17 +28,52 @@ export type ObstacleType =
   | 'stalagmite'
   | 'stalactite';
 
+export type ClimbObstacleMotion =
+  | {
+      /** Smooth sinusoidal left-right oscillation of a single floating barrier */
+      kind: 'oscillate-block';
+      minY: number;
+      maxY: number;
+      omega: number;
+      phase: number;
+    }
+  | {
+      /** Full-corridor gate whose opening glides smoothly left <-> right */
+      kind: 'oscillate-gate';
+      gapWidth: number;
+      minGapLeft: number;
+      maxGapLeft: number;
+      omega: number;
+      phase: number;
+    }
+  | {
+      /**
+       * Repeating wrapping conveyor gate: gaps shift continuously left (< 0) or right (> 0)
+       * and reappear on the opposite side. Invariant: cycleWidth <= corridorWidthPx - gapWidth
+       * so a full-width viable gap is ALWAYS completely inside the corridor at every instant.
+       */
+      kind: 'wrap-gate';
+      gapWidth: number;
+      cycleWidth: number;
+      speedPx: number;
+      phasePx: number;
+    };
+
 export interface Obstacle {
   id: number;
   type: ObstacleType;
-  /** World X left edge in pixels (start of level = 0, increases right) */
+  /** World X left edge in pixels (in climb mode: vertical altitude above launchpad) */
   x: number;
-  /** World Y bottom edge in pixels above ground surface (ground = 0, increases up) */
+  /** World Y bottom edge in pixels (in climb mode: lateral left edge inside corridor) */
   y: number;
+  /** World width in pixels (in climb mode: vertical bar thickness along climb axis) */
   w: number;
+  /** World height in pixels (in climb mode: lateral bar width inside corridor) */
   h: number;
   /** Runtime flag for pads/orbs so each trigger fires once per pass */
   triggered?: boolean;
+  /** Optional lateral motion descriptor used by vertical climb levels (Level 6+) */
+  climbMotion?: ClimbObstacleMotion;
 }
 
 export interface Checkpoint {
@@ -102,13 +149,26 @@ export interface FlightPhysicsConfig {
   lethalBounds: boolean;
 }
 
+export interface ClimbPhysicsConfig {
+  /** Horizontal playable corridor width in world pixels */
+  corridorWidthPx: number;
+  /** Lateral steering acceleration in px/sec^2 */
+  steerAccel: number;
+  /** Lateral braking deceleration when no steer input is held (px/sec^2) */
+  steerFriction: number;
+  /** Maximum lateral speed in px/sec */
+  maxLateralSpeed: number;
+  /** Starting lateral left-edge offset inside the corridor (px) */
+  spawnLateralX: number;
+}
+
 export interface LevelDefinition {
   id: string;
   number: number;
   name: string;
   subtitle: string;
   difficulty: string;
-  /** Gameplay mode: ground runner (Level 1) or hold-to-thrust flight (Levels 2+) */
+  /** Gameplay mode: ground runner (Level 1), flight (Levels 2–5), or vertical climb (Level 6+) */
   mode?: LevelMode;
   /** Visual world theme rendered behind and around the level */
   worldTheme?: WorldTheme;
@@ -116,6 +176,8 @@ export interface LevelDefinition {
   musicTrack?: MusicTrackId;
   /** Per-level flight physics tuning (customisable per flight level) */
   flightConfig?: FlightPhysicsConfig;
+  /** Per-level vertical climb physics tuning (Level 6+) */
+  climbConfig?: ClimbPhysicsConfig;
   /** Optional world-space signposts marking split routes (e.g. EASY vs HARD · CP) */
   routeMarkers?: RouteMarker[];
   /** Optional timed gravity-flip boundary corridors (Level 5+) */
