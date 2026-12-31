@@ -136,6 +136,39 @@ const PHASE_LEAD_4: Array<number | null> = [
   91, null, 88, 91, 95, null, 91, 88, 86, null, 88, 91, 88, null, 83, null,
 ];
 
+// ---------- TRACK 5: FLUX CORRIDOR (128 BPM, C Minor Magnetic Polarity Synthwave) ----------
+// Progression A (Normal Gravity Sectors 1 & 3): Cm -> Ab -> Eb -> Bb
+const FLUX_PROG_A = [
+  { root: 36, chord: [48, 51, 55, 60] }, // Cm
+  { root: 32, chord: [44, 48, 51, 56] }, // Ab
+  { root: 39, chord: [51, 55, 58, 63] }, // Eb
+  { root: 34, chord: [46, 50, 53, 58] }, // Bb
+];
+
+// Progression B (Inverted Gravity Sectors 2 & 4): Fm -> Cm -> Ab -> G
+const FLUX_PROG_B = [
+  { root: 41, chord: [53, 56, 60, 65] }, // Fm
+  { root: 36, chord: [48, 51, 55, 60] }, // Cm
+  { root: 32, chord: [44, 48, 51, 56] }, // Ab
+  { root: 43, chord: [55, 59, 62, 67] }, // G
+];
+
+const FLUX_ARP_ORDER = [0, 1, 3, 2, 0, 2, 3, 1, 3, 2, 1, 0, 2, 3, 1, 2];
+const FLUX_BASS_STEPS = new Set([0, 3, 4, 6, 8, 11, 12, 14]); // magnetic pulse groove
+
+const FLUX_LEAD_1: Array<number | null> = [
+  72, null, 75, null, 79, null, 75, null, 74, null, 72, null, 70, null, null, null,
+];
+const FLUX_LEAD_2: Array<number | null> = [
+  77, null, 80, null, 84, null, 80, 79, 77, null, 75, null, 74, null, 72, null,
+];
+const FLUX_LEAD_3: Array<number | null> = [
+  79, null, 82, null, 84, null, 82, 79, 75, null, 79, null, 82, null, 79, null,
+];
+const FLUX_LEAD_4: Array<number | null> = [
+  84, null, 87, 84, 86, null, 84, 80, 79, null, 82, 84, 87, null, 84, null,
+];
+
 export class CyberAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -488,29 +521,51 @@ export class CyberAudioEngine {
     const isSolar = this.musicTrack === 'solar-forge';
     const isCryo = this.musicTrack === 'cryo-spire';
     const isPhase = this.musicTrack === 'phase-rift';
-    const prog = isPhase
-      ? zoneIndex === 2
-        ? PHASE_PROG_B
-        : PHASE_PROG_A
-      : isCryo
+    const isFlux = this.musicTrack === 'flux-corridor';
+    const prog = isFlux
+      ? zoneIndex % 2 === 1
+        ? FLUX_PROG_B
+        : FLUX_PROG_A
+      : isPhase
         ? zoneIndex === 2
-          ? CRYO_PROG_B
-          : CRYO_PROG_A
-        : isSolar
-          ? zoneIndex === 1
-            ? SOLAR_PROG_B
-            : SOLAR_PROG_A
-          : zoneIndex === 3
-            ? PROG_B
-            : PROG_A;
+          ? PHASE_PROG_B
+          : PHASE_PROG_A
+        : isCryo
+          ? zoneIndex === 2
+            ? CRYO_PROG_B
+            : CRYO_PROG_A
+          : isSolar
+            ? zoneIndex === 1
+              ? SOLAR_PROG_B
+              : SOLAR_PROG_A
+            : zoneIndex === 3
+              ? PROG_B
+              : PROG_A;
     const chordObj = prog[bar % prog.length];
 
     // Pick actual song note (lead if present, otherwise arp) pitched slightly up for fast-rewind tape feel
     const arpIdx = (
-      isPhase ? PHASE_ARP_ORDER : isCryo ? CRYO_ARP_ORDER : isSolar ? SOLAR_ARP_ORDER : ARP_ORDER
+      isFlux
+        ? FLUX_ARP_ORDER
+        : isPhase
+          ? PHASE_ARP_ORDER
+          : isCryo
+            ? CRYO_ARP_ORDER
+            : isSolar
+              ? SOLAR_ARP_ORDER
+              : ARP_ORDER
     )[stepInBar];
     let leadPattern: Array<number | null> | null = null;
-    if (isPhase) {
+    if (isFlux) {
+      leadPattern =
+        zoneIndex === 0
+          ? FLUX_LEAD_1
+          : zoneIndex === 1
+            ? FLUX_LEAD_2
+            : zoneIndex === 2
+              ? FLUX_LEAD_3
+              : FLUX_LEAD_4;
+    } else if (isPhase) {
       leadPattern =
         zoneIndex === 0
           ? PHASE_LEAD_1
@@ -642,6 +697,10 @@ export class CyberAudioEngine {
     }
     if (this.musicTrack === 'phase-rift') {
       this.schedulePhaseRiftStep(step, time, stepDur);
+      return;
+    }
+    if (this.musicTrack === 'flux-corridor') {
+      this.scheduleFluxCorridorStep(step, time, stepDur);
       return;
     }
 
@@ -930,6 +989,83 @@ export class CyberAudioEngine {
     // 7. Deep ultraviolet pad chord every 2 bars
     if (stepInBar === 0 && bar % 2 === 0) {
       this.triggerPadChord(time, [chordObj.chord[0], chordObj.chord[1], chordObj.chord[3]], stepDur * 15, 0.055);
+    }
+  }
+
+  /**
+   * Level 5 distinct cyber-synth track: 128 BPM C minor Magnetic Polarity Synthwave.
+   * Alternates grounded (Normal) and lifted (Inverted) harmonic moods across the four 8-bar (15 s) sectors.
+   */
+  private scheduleFluxCorridorStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(3, zoneIndex);
+
+    const isInvertedSector = zoneIndex % 2 === 1;
+    const prog = isInvertedSector ? FLUX_PROG_B : FLUX_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Tight cyber kick (4-on-the-floor + extra inverted-sector drive on step 14)
+    if (stepInBar % 4 === 0 || (isInvertedSector && stepInBar === 14 && bar % 2 === 1)) {
+      this.triggerKick(time, zoneIndex >= 2 ? 0.56 : 0.5);
+    }
+
+    // 2. Crisp cyber snare on beats 2 & 4 (from Bar 1 onward)
+    if (bar >= 1 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 2 ? 0.3 : 0.24);
+    }
+
+    // 3. Magnetic 16th-note hats (brighter in inverted sectors)
+    const openOffbeat = stepInBar % 4 === 2;
+    this.triggerHat(
+      time,
+      openOffbeat ? (isInvertedSector ? 0.14 : 0.115) : 0.045,
+      openOffbeat ? 0.075 : 0.022,
+    );
+
+    // 4. Syncopated C-minor magnetic bass pulse
+    if (FLUX_BASS_STEPS.has(stepInBar)) {
+      const jump = stepInBar === 3 || stepInBar === 11 || (isInvertedSector && stepInBar === 14);
+      const bassMidi = chordObj.root + (jump ? 12 : 0);
+      const cutoff = isInvertedSector ? 1950 : 1450;
+      this.triggerBass(time, midiToFreq(bassMidi), stepDur * 1.05, cutoff);
+    }
+
+    // 5. Crisp polarity arpeggio (flips +1 octave higher during inverted gravity sectors!)
+    const arpIdx = FLUX_ARP_ORDER[stepInBar];
+    const arpOct = isInvertedSector ? 24 : 12;
+    this.triggerArp(time, midiToFreq(chordObj.chord[arpIdx] + arpOct), stepDur * 0.82, 0.115);
+
+    // 6. Driving synth lead across all 4 sectors (starts Bar 2)
+    if (bar >= 2) {
+      const pattern =
+        zoneIndex === 0
+          ? FLUX_LEAD_1
+          : zoneIndex === 1
+            ? FLUX_LEAD_2
+            : zoneIndex === 2
+              ? FLUX_LEAD_3
+              : FLUX_LEAD_4;
+      const leadMidi = pattern[stepInBar];
+      if (leadMidi !== null) {
+        const lift = bar % 4 === 3 && stepInBar >= 10 ? 2 : 0;
+        this.triggerLead(time, midiToFreq(leadMidi + lift), stepDur * 1.85, zoneIndex === 3 ? 0.155 : 0.13);
+      }
+    }
+
+    // 7. Atmospheric magnetic chord wash every 2 bars
+    if (stepInBar === 0 && bar % 2 === 0) {
+      this.triggerPadChord(
+        time,
+        [chordObj.chord[0] + 12, chordObj.chord[2] + (isInvertedSector ? 24 : 12)],
+        stepDur * 16,
+        0.052,
+      );
     }
   }
 

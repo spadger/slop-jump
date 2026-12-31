@@ -24,48 +24,61 @@ function buildLevel2(): LevelDefinition {
 
   // =========================================================================
   // ZONE 1: SMELTER APPROACH (Bars 0–10 | 0:00 – 0:20)
-  // 4-second open hover runway, then steady introductory pillars & wide gates
+  // 3-second open hover runway, then steady introductory pillars, gates & island
   // =========================================================================
-  b.floorPillar(2, 1, 2.8);
-  b.ceilingPillar(3, 2, 3.0, CEILING_TILES);
-  b.flightGate(4, 3, 2.5, 4.5, CEILING_TILES);
-  b.flightGate(6, 0, 4.25, 4.25, CEILING_TILES);
-  b.flightGate(7, 1, 1.75, 4.25, CEILING_TILES);
-  b.flightGate(8, 2, 3.75, 4.0, CEILING_TILES);
-  b.floorPillar(9, 3, 3.5);
+  b.floorPillar(1, 2, 2.8);
+  b.ceilingPillar(2, 2, 3.1, CEILING_TILES);
+  b.floorPillar(3, 1, 3.4);
+  b.flightGate(4, 0, 2.5, 4.5, CEILING_TILES);
+  b.flightGate(4, 3, 4.25, 4.25, CEILING_TILES);
+  b.ceilingPillar(5, 3, 3.6, CEILING_TILES);
+  b.flightGate(6, 2, 2.0, 4.25, CEILING_TILES);
+  b.flightGate(7, 1, 4.0, 4.0, CEILING_TILES);
+  b.floatingIsland(8, 0, 4.6, 2.6, 2.0);
+  b.flightGate(8, 3, 2.5, 4.0, CEILING_TILES);
+  b.floorPillar(9, 2, 3.6);
 
   // =========================================================================
   // ZONE 2: PLASMA CONDUIT (Bars 10–20 | 0:20 – 0:40)
   // Rising & diving slalom waves across the 11-tile sky + floating forge islands
   // =========================================================================
-  b.flightGate(10, 3, 1.5, 4.0, CEILING_TILES);
-  b.flightGate(12, 0, 3.25, 4.0, CEILING_TILES);
-  b.flightGate(13, 1, 5.25, 4.0, CEILING_TILES);
+  b.flightGate(10, 1, 4.5, 4.0, CEILING_TILES);
+  b.floorPillar(11, 0, 3.8);
+  b.flightGate(11, 3, 1.75, 4.0, CEILING_TILES);
+  b.ceilingPillar(12, 2, 4.0, CEILING_TILES);
+  b.flightGate(13, 1, 4.8, 3.9, CEILING_TILES);
 
-  // Floating forge monolith — open lanes above (4.0 tiles) and below (4.75 tiles)
-  b.floatingIsland(14, 2, 4.75, 3.0, 2.25);
+  // Staggered floating forge monoliths with clear upper & lower lanes
+  b.floatingIsland(14, 0, 4.75, 2.8, 2.1);
+  b.floatingIsland(14, 3, 2.6, 2.4, 2.0);
 
-  b.flightGate(16, 0, 4.5, 3.75, CEILING_TILES);
-  b.flightGate(17, 1, 2.0, 3.75, CEILING_TILES);
-  b.ceilingPillar(18, 2, 4.5, CEILING_TILES);
-  b.flightGate(19, 2, 3.5, 3.75, CEILING_TILES);
+  b.flightGate(15, 3, 4.5, 3.75, CEILING_TILES);
+  b.flightGate(16, 2, 2.0, 3.75, CEILING_TILES);
+  b.floorPillar(17, 1, 4.1);
+  b.ceilingPillar(18, 0, 4.4, CEILING_TILES);
+  b.flightGate(18, 3, 3.4, 3.75, CEILING_TILES);
+  b.flightGate(19, 2, 5.0, 3.75, CEILING_TILES);
 
   // =========================================================================
   // ZONE 3: SOLAR CORE (Bars 20–30 | 0:40 – 1:00)
   // Tighter rhythmic weaves, stepped conduit tunnel, staggered islands & finish glide
   // =========================================================================
-  b.flightGate(20, 3, 5.25, 3.75, CEILING_TILES);
-  b.flightGate(21, 3, 2.0, 3.75, CEILING_TILES);
-  b.flightGate(22, 3, 4.25, 3.5, CEILING_TILES);
+  b.flightGate(20, 1, 2.2, 3.75, CEILING_TILES);
+  b.flightGate(21, 0, 4.75, 3.65, CEILING_TILES);
+  b.floorPillar(21, 3, 4.0);
+  b.flightGate(22, 2, 2.4, 3.6, CEILING_TILES);
+  b.ceilingPillar(23, 1, 4.2, CEILING_TILES);
 
   // Stepped steady-hover plasma conduit tunnel (2 offset wide chambers)
-  b.flightGate(24, 0, 3.0, 3.75, CEILING_TILES, 3.5);
-  b.flightGate(25, 1, 4.25, 3.75, CEILING_TILES, 3.5);
+  b.flightGate(23, 3, 3.0, 3.75, CEILING_TILES, 3.5);
+  b.flightGate(25, 0, 4.35, 3.75, CEILING_TILES, 3.5);
 
-  // Staggered triple forge islands for an engaging S-curve finale
-  b.floatingIsland(26, 2, 6.25, 2.5, 2.0);
-  b.floatingIsland(27, 2, 2.25, 2.5, 2.0);
-  b.flightGate(28, 2, 3.75, 3.75, CEILING_TILES);
+  // Staggered forge islands & final gates for a lively S-curve finale
+  b.floatingIsland(26, 1, 6.25, 2.4, 2.0);
+  b.floatingIsland(26, 3, 2.25, 2.4, 2.0);
+  b.flightGate(27, 2, 4.25, 3.75, CEILING_TILES);
+  b.floatingIsland(28, 1, 4.5, 2.2, 1.9);
+  b.flightGate(28, 3, 3.5, 3.75, CEILING_TILES);
 
   const zones: ZoneTheme[] = [
     {

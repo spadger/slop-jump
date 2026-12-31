@@ -2,9 +2,9 @@ export type GameScreen = 'welcome' | 'playing' | 'paused' | 'respawning' | 'fini
 
 export type LevelMode = 'runner' | 'flight';
 
-export type WorldTheme = 'neon-circuit' | 'solar-forge' | 'cryo-spire' | 'void-prism';
+export type WorldTheme = 'neon-circuit' | 'solar-forge' | 'cryo-spire' | 'void-prism' | 'flux-corridor';
 
-export type MusicTrackId = 'neon-circuit' | 'solar-forge' | 'cryo-spire' | 'phase-rift';
+export type MusicTrackId = 'neon-circuit' | 'solar-forge' | 'cryo-spire' | 'phase-rift' | 'flux-corridor';
 
 export type ObstacleType =
   | 'spike'
@@ -53,6 +53,19 @@ export interface RouteMarker {
   y: number;
   label: string;
   variant: 'easy' | 'hard';
+}
+
+export interface GravityBoundary {
+  /** World X start of the boundary transition zone (px) */
+  startX: number;
+  /** World X midpoint where gravity immediately inverts (px) */
+  flipX: number;
+  /** World X end of the boundary transition zone (px) */
+  endX: number;
+  /** Gravity polarity applied upon crossing flipX: 1 = downward, -1 = upward */
+  toGravityDirection: 1 | -1;
+  /** Optional display banner above the boundary gate */
+  label?: string;
 }
 
 export interface ZoneTheme {
@@ -105,6 +118,8 @@ export interface LevelDefinition {
   flightConfig?: FlightPhysicsConfig;
   /** Optional world-space signposts marking split routes (e.g. EASY vs HARD · CP) */
   routeMarkers?: RouteMarker[];
+  /** Optional timed gravity-flip boundary corridors (Level 5+) */
+  gravityBoundaries?: GravityBoundary[];
   bpm: number;
   /** Horizontal scroll speed in px/sec */
   speed: number;

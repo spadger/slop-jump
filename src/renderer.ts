@@ -1,5 +1,6 @@
 import type {
   Checkpoint,
+  GravityBoundary,
   LevelDefinition,
   Obstacle,
   PlayerState,
@@ -92,8 +93,10 @@ export class GameRenderer {
     const isSolarForge = worldTheme === 'solar-forge';
     const isCryoSpire = worldTheme === 'cryo-spire';
     const isVoidPrism = worldTheme === 'void-prism';
+    const isFluxCorridor = worldTheme === 'flux-corridor';
     const isFlight = frame.level.mode === 'flight';
     const isFlipMode = Boolean(isFlight && frame.level.flightConfig?.controlMode === 'gravity-flip');
+    const usesSpinOrientation = isFlipMode || Boolean(frame.level.gravityBoundaries?.length);
     const gravityDirection: 1 | -1 = isFlight
       ? frame.player.gravityDirection
       : (frame.level.flightConfig?.gravityDirection ?? 1);
@@ -108,17 +111,21 @@ export class GameRenderer {
       this.drawCryoSpireSky(ctx, width, height, groundY, frame);
     } else if (isVoidPrism) {
       this.drawVoidPrismSky(ctx, width, height, groundY, frame, gravityDirection);
+    } else if (isFluxCorridor) {
+      this.drawFluxCorridorSky(ctx, width, height, groundY, frame, gravityDirection);
     } else {
       this.drawSky(ctx, width, height, groundY, frame);
     }
 
-    // 2. Parallax skyline / forge megastructures / glacial spires / floating prism monoliths
+    // 2. Parallax skyline / forge megastructures / glacial spires / floating prism monoliths / flux coils
     if (isSolarForge) {
       this.drawSolarForgeSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else if (isCryoSpire) {
       this.drawCryoSpireSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
     } else if (isVoidPrism) {
       this.drawVoidPrismSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
+    } else if (isFluxCorridor) {
+      this.drawFluxCorridorSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else {
       this.drawParallaxSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
     }
@@ -152,7 +159,20 @@ export class GameRenderer {
       );
     }
 
-    // 4. World entities (route signposts, checkpoints, finish portal, obstacles)
+    // 4. World entities (gravity boundaries, route signposts, checkpoints, finish portal, obstacles)
+    if (frame.level.gravityBoundaries && frame.level.gravityBoundaries.length > 0 && ceilingHeightPx) {
+      this.drawGravityBoundaries(
+        ctx,
+        frame.level.gravityBoundaries,
+        frame.cameraX,
+        groundY,
+        frame.cameraYOffset,
+        ceilingHeightPx,
+        frame.player.x + frame.player.size * 0.5,
+        frame.time,
+        frame.beatPulse,
+      );
+    }
     if (frame.level.routeMarkers && frame.level.routeMarkers.length > 0) {
       this.drawRouteMarkers(ctx, frame.level.routeMarkers, frame.cameraX, groundY, frame.cameraYOffset, frame.time);
     }
@@ -209,6 +229,7 @@ export class GameRenderer {
         frame.holdRemaining,
         isFlight,
         isFlipMode,
+        usesSpinOrientation,
         worldTheme,
         gravityDirection,
         frame.time,
@@ -770,6 +791,364 @@ export class GameRenderer {
       ctx.moveTo(ox + ow * 0.5, obTop - 10);
       ctx.lineTo(ox + ow * 0.5, obBottom - 6);
       ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawFluxCorridorSky(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    groundY: number,
+    frame: RenderFrameInput,
+    gravityDirection: 1 | -1,
+  ): void {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, frame.zone.skyTop);
+    grad.addColorStop(0.68, frame.zone.skyBottom);
+    grad.addColorStop(1, gravityDirection === 1 ? '#041a20' : '#24081a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle atmospheric polarity horizon bloom
+    const glowY = gravityDirection === 1 ? groundY : Math.max(40, groundY - 460);
+    const horizonGrad = ctx.createRadialGradient(w * 0.5, glowY, 16, w * 0.5, glowY, w * 0.65);
+    horizonGrad.addColorStop(0, frame.zone.horizonGlow);
+    horizonGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = horizonGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Directional magnetic flux filaments streaming along the active gravity pull
+    const col = gravityDirection === 1 ? '#00f5a0' : '#ff4d6d';
+    ctx.save();
+    for (let i = 0; i < 24; i++) {
+      const fx = ((i * 79 + 33 - frame.cameraX * 0.14) % (w + 120) + (w + 120)) % (w + 120) - 60;
+      const speed = 56 + (i % 4) * 18;
+      const rawY =
+        gravityDirection === 1
+          ? (i * 53 + frame.time * speed) % (groundY + 60)
+          : groundY - ((i * 53 + frame.time * speed) % (groundY + 60));
+      const len = 22 + (i % 3) * 14;
+      ctx.globalAlpha = 0.14 + (i % 3) * 0.05;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(fx, rawY);
+      ctx.lineTo(fx, rawY + (gravityDirection === 1 ? len : -len));
+      ctx.stroke();
+
+      // Tiny arrow tip at the pull end so polarity is readable at a peripheral glance
+      const tipY = rawY + (gravityDirection === 1 ? len : -len);
+      const back = gravityDirection === 1 ? -4 : 4;
+      ctx.beginPath();
+      ctx.moveTo(fx - 3.5, tipY + back);
+      ctx.lineTo(fx, tipY);
+      ctx.lineTo(fx + 3.5, tipY + back);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Central pulsing polarity reactor ring in deep sky
+    const rx = w * 0.52;
+    const ry = groundY - 220;
+    const rr = 64 + frame.beatPulse * 14;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.18 + frame.beatPulse * 0.14;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([16, 10]);
+    ctx.rotate(frame.time * (gravityDirection === 1 ? 0.45 : -0.45));
+    ctx.beginPath();
+    ctx.arc(0, 0, rr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.12;
+    ctx.beginPath();
+    ctx.arc(0, 0, rr * 0.62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawFluxCorridorSkyline(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    groundY: number,
+    cameraX: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+    time: number,
+  ): void {
+    // Far magnetic coil arches
+    const archSpan = 280;
+    const farOff = -((cameraX * 0.08) % archSpan);
+    ctx.save();
+    ctx.strokeStyle = zone.accent;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.14 + beatPulse * 0.08;
+    for (let x = farOff - archSpan; x <= w + archSpan; x += archSpan) {
+      ctx.beginPath();
+      ctx.arc(x + archSpan * 0.5, groundY, 120, Math.PI, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Mid-ground magnetic flux pylons with glowing energy coils
+    const pylonSpan = 152;
+    const midOff = -((cameraX * 0.17) % pylonSpan);
+    const baseIdx = Math.floor((cameraX * 0.17) / pylonSpan);
+
+    for (let i = -1; i <= Math.ceil(w / pylonSpan) + 2; i++) {
+      const px = midOff + i * pylonSpan;
+      const hash = Math.abs(Math.sin((baseIdx + i) * 19.37) * 43758.5453) % 1;
+      const pw = 34 + Math.floor(hash * 26);
+      const ph = 70 + Math.floor(((hash * 6.7) % 1) * 120);
+      const topY = groundY - ph;
+
+      ctx.fillStyle = 'rgba(7, 16, 26, 0.84)';
+      ctx.fillRect(px, topY, pw, ph);
+
+      // Horizontal glowing induction coils
+      ctx.save();
+      ctx.fillStyle = zone.accent;
+      ctx.globalAlpha = 0.24 + beatPulse * 0.18 + 0.06 * Math.sin(time * 4 + i);
+      for (let cy = topY + 14; cy < groundY - 14; cy += 22) {
+        ctx.fillRect(px + 4, cy, pw - 8, 3);
+      }
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Renders unmistakable 2-second gravity-flip boundary corridors (Level 5+):
+   * - Full-height tinted energy tunnel from startX to endX (1 s warning -> midpoint flip -> 1 s recovery)
+   * - Blazing white/polarity midpoint laser gate at flipX where gravity immediately inverts
+   * - Animated directional chevrons, overhead banner, and live 2 s boundary bar while inside.
+   */
+  private drawGravityBoundaries(
+    ctx: CanvasRenderingContext2D,
+    boundaries: GravityBoundary[],
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    ceilingHeightPx: number,
+    playerCenterX: number,
+    time: number,
+    beatPulse: number,
+  ): void {
+    const viewLeft = cameraX - 100;
+    const viewRight = cameraX + this.width + 100;
+    const botY = groundY + cameraYOffset;
+    const topY = groundY - (ceilingHeightPx - cameraYOffset);
+    const corrH = botY - topY;
+
+    for (const b of boundaries) {
+      if (b.endX < viewLeft || b.startX > viewRight) continue;
+
+      const sxStart = b.startX - cameraX;
+      const sxFlip = b.flipX - cameraX;
+      const sxEnd = b.endX - cameraX;
+      const leftW = sxFlip - sxStart;
+      const rightW = sxEnd - sxFlip;
+      const totalW = sxEnd - sxStart;
+
+      const toInverted = b.toGravityDirection === -1;
+      const fromCol = toInverted ? '#00f5a0' : '#ff4d6d';
+      const toCol = toInverted ? '#ff4d6d' : '#00f5a0';
+      const toRgb = toInverted ? '255, 77, 109' : '0, 245, 160';
+      const fromRgb = toInverted ? '0, 245, 160' : '255, 77, 109';
+      const playerInside = playerCenterX >= b.startX && playerCenterX <= b.endX;
+
+      ctx.save();
+
+      // 1. Left half (1.0 s approach before flip): gradient building intensity toward midpoint
+      const leftGrad = ctx.createLinearGradient(sxStart, 0, sxFlip, 0);
+      leftGrad.addColorStop(0, `rgba(${fromRgb}, 0.06)`);
+      leftGrad.addColorStop(0.7, `rgba(255, 190, 11, 0.14)`);
+      leftGrad.addColorStop(1, `rgba(${toRgb}, 0.28)`);
+      ctx.fillStyle = leftGrad;
+      ctx.fillRect(sxStart, topY, leftW, corrH);
+
+      // 2. Right half (1.0 s after flip): new polarity wash tapering smoothly out
+      const rightGrad = ctx.createLinearGradient(sxFlip, 0, sxEnd, 0);
+      rightGrad.addColorStop(0, `rgba(${toRgb}, 0.30)`);
+      rightGrad.addColorStop(0.45, `rgba(${toRgb}, 0.15)`);
+      rightGrad.addColorStop(1, `rgba(${toRgb}, 0.05)`);
+      ctx.fillStyle = rightGrad;
+      ctx.fillRect(sxFlip, topY, rightW, corrH);
+
+      // 3. Top & bottom boundary corridor hazard trim strips (makes exact 2 s width unmistakable!)
+      const stripH = 12;
+      ctx.fillStyle = `rgba(255, 190, 11, 0.26)`;
+      ctx.fillRect(sxStart, topY, leftW, stripH);
+      ctx.fillRect(sxStart, botY - stripH, leftW, stripH);
+      ctx.fillStyle = `rgba(${toRgb}, 0.34)`;
+      ctx.fillRect(sxFlip, topY, rightW, stripH);
+      ctx.fillRect(sxFlip, botY - stripH, rightW, stripH);
+
+      // Diagonal caution stripes along top & bottom rails across the full 2 s corridor
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(sxStart, topY, totalW, stripH);
+      ctx.rect(sxStart, botY - stripH, totalW, stripH);
+      ctx.clip();
+      const stripeShift = (time * 64) % 24;
+      ctx.strokeStyle = 'rgba(255, 240, 180, 0.55)';
+      ctx.lineWidth = 4;
+      for (let x = sxStart - 24 + stripeShift; x < sxEnd + 24; x += 24) {
+        ctx.beginPath();
+        ctx.moveTo(x, topY);
+        ctx.lineTo(x + 12, topY + stripH);
+        ctx.moveTo(x, botY - stripH);
+        ctx.lineTo(x + 12, botY);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 4. Streaming forward warning chevrons in left half (pointing toward midpoint flip gate)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(sxStart + 8, topY + 24, Math.max(0, leftW - 16), corrH - 48);
+      ctx.clip();
+      const fwdShift = (time * 130) % 72;
+      ctx.strokeStyle = '#ffbe0b';
+      ctx.lineWidth = 2.6;
+      for (let row = 0; row < 3; row++) {
+        const cy = topY + corrH * (0.24 + row * 0.26);
+        for (let cx = sxStart + fwdShift; cx < sxFlip - 8; cx += 72) {
+          const prog = (cx - sxStart) / Math.max(1, leftW);
+          ctx.globalAlpha = 0.16 + prog * 0.34;
+          ctx.beginPath();
+          ctx.moveTo(cx - 10, cy - 14);
+          ctx.lineTo(cx + 8, cy);
+          ctx.lineTo(cx - 10, cy + 14);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // 5. Large drifting directional polarity chevrons in right half (showing NEW gravity pull!)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(sxFlip + 12, topY + 24, Math.max(0, rightW - 24), corrH - 48);
+      ctx.clip();
+      const dirSign = toInverted ? -1 : 1;
+      const vertShift = (time * 95) % 86;
+      ctx.strokeStyle = toCol;
+      ctx.lineWidth = 3;
+      for (let colIdx = 0; colIdx < 4; colIdx++) {
+        const cx = sxFlip + rightW * (0.15 + colIdx * 0.24);
+        for (let row = -1; row <= 6; row++) {
+          const cy =
+            toInverted
+              ? botY - ((row * 86 + vertShift + colIdx * 24) % (corrH + 86))
+              : topY + ((row * 86 + vertShift + colIdx * 24) % (corrH + 86));
+          ctx.globalAlpha = 0.26;
+          ctx.beginPath();
+          ctx.moveTo(cx - 16, cy - dirSign * 10);
+          ctx.lineTo(cx, cy + dirSign * 10);
+          ctx.lineTo(cx + 16, cy - dirSign * 10);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // 6. Sharp entry & exit bracket rails (marking exact 2-second boundary edges)
+      ctx.strokeStyle = fromCol;
+      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = 0.72;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.moveTo(sxStart, topY);
+      ctx.lineTo(sxStart, botY);
+      ctx.stroke();
+
+      ctx.strokeStyle = toCol;
+      ctx.beginPath();
+      ctx.moveTo(sxEnd, topY);
+      ctx.lineTo(sxEnd, botY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 7. BLAZING MIDPOINT FLIP LASER CURTAIN at flipX (exact 1.0 s halfway mark!)
+      ctx.globalAlpha = 1;
+      // Wide luminous halo
+      const haloGrad = ctx.createLinearGradient(sxFlip - 28, 0, sxFlip + 28, 0);
+      haloGrad.addColorStop(0, `rgba(${toRgb}, 0)`);
+      haloGrad.addColorStop(0.5, `rgba(${toRgb}, ${0.52 + beatPulse * 0.2})`);
+      haloGrad.addColorStop(1, `rgba(${toRgb}, 0)`);
+      ctx.fillStyle = haloGrad;
+      ctx.fillRect(sxFlip - 28, topY, 56, corrH);
+
+      // Oscillating plasma arc along the midpoint seam
+      ctx.strokeStyle = toCol;
+      ctx.shadowColor = toCol;
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      for (let y = topY; y <= botY; y += 16) {
+        const wave = Math.sin(y * 0.045 - time * 14 * dirSign) * 5;
+        if (y === topY) ctx.moveTo(sxFlip + wave, y);
+        else ctx.lineTo(sxFlip + wave, y);
+      }
+      ctx.stroke();
+
+      // White-hot solid core line
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(sxFlip, topY);
+      ctx.lineTo(sxFlip, botY);
+      ctx.stroke();
+
+      // Top & bottom flip gate emitter pylons
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#111a2e';
+      ctx.strokeStyle = toCol;
+      ctx.lineWidth = 2;
+      ctx.fillRect(sxFlip - 20, topY, 40, 14);
+      ctx.strokeRect(sxFlip - 20, topY, 40, 14);
+      ctx.fillRect(sxFlip - 20, botY - 14, 40, 14);
+      ctx.strokeRect(sxFlip - 20, botY - 14, 40, 14);
+
+      // 8. High-contrast floating banner pill centred at the midpoint flip gate
+      const labelText = toInverted ? '▲  GRAVITY FLIP · UP  ▲' : '▼  GRAVITY FLIP · DOWN  ▼';
+      ctx.shadowBlur = 12;
+      ctx.shadowColor = toCol;
+      ctx.font = '800 13px "Cabinet Grotesk", Satoshi, sans-serif';
+      const pillW = Math.max(198, ctx.measureText(labelText).width + 28);
+      const pillH = 28;
+      const pillY = topY + 28;
+      ctx.fillStyle = 'rgba(6, 12, 24, 0.92)';
+      ctx.strokeStyle = toCol;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(sxFlip - pillW * 0.5, pillY, pillW, pillH, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labelText, sxFlip, pillY + pillH * 0.5 + 0.5);
+
+      // 9. Live 2-second boundary progress bar along the corridor roof while the player is inside!
+      if (playerInside) {
+        const frac = Math.max(0, Math.min(1, (playerCenterX - b.startX) / (b.endX - b.startX)));
+        const barW = 160;
+        const barH = 6;
+        const bx = sxFlip - barW * 0.5;
+        const by = pillY + pillH + 7;
+        ctx.fillStyle = 'rgba(6, 12, 24, 0.85)';
+        ctx.fillRect(bx, by, barW, barH);
+        ctx.fillStyle = frac < 0.5 ? '#ffbe0b' : toCol;
+        ctx.fillRect(bx, by, barW * frac, barH);
+        // Midpoint tick mark at exact 50% (1.0 s flip point)
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(bx + barW * 0.5 - 1, by - 2, 2, barH + 4);
+      }
+
       ctx.restore();
     }
   }
@@ -1553,6 +1932,7 @@ export class GameRenderer {
     const isSolarForge = worldTheme === 'solar-forge';
     const isCryoSpire = worldTheme === 'cryo-spire';
     const isVoidPrism = worldTheme === 'void-prism';
+    const isFluxCorridor = worldTheme === 'flux-corridor';
 
     for (const obs of obstacles) {
       if (obs.x + obs.w < viewLeft) continue;
@@ -1582,6 +1962,8 @@ export class GameRenderer {
             this.drawCryoSpirePillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
           } else if (isVoidPrism) {
             this.drawVoidPrismPillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
+          } else if (isFluxCorridor) {
+            this.drawFluxCorridorPillar(ctx, sx, topY, obs.w, obs.h, zone, beatPulse);
           } else {
             this.drawBlock(ctx, sx, topY, obs.w, obs.h, zone);
           }
@@ -1877,6 +2259,47 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  private drawFluxCorridorPillar(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    topY: number,
+    w: number,
+    h: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+  ): void {
+    ctx.save();
+    const bodyGrad = ctx.createLinearGradient(x, topY, x + w, topY + h);
+    bodyGrad.addColorStop(0, '#0b1c26');
+    bodyGrad.addColorStop(0.5, '#07121b');
+    bodyGrad.addColorStop(1, '#12192b');
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(x, topY, w, h);
+
+    // Subtle horizontal induction bands inside pillar
+    ctx.fillStyle = zone.accent;
+    ctx.globalAlpha = 0.16;
+    for (let y = topY + 14; y < topY + h - 14; y += 22) {
+      ctx.fillRect(x + 5, y, Math.max(2, w - 10), 2.5);
+    }
+    ctx.globalAlpha = 1;
+
+    // Bright polarity-reactive neon outline
+    ctx.shadowColor = zone.accent;
+    ctx.shadowBlur = 8 + beatPulse * 6;
+    ctx.strokeStyle = zone.accent;
+    ctx.lineWidth = 2.1;
+    ctx.strokeRect(x + 1, topY + 1, w - 2, h - 2);
+
+    // Crisp secondary end caps for fast altitude readability
+    ctx.shadowColor = zone.accentSecondary;
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = zone.accentSecondary;
+    ctx.fillRect(x, topY, w, 3.5);
+    ctx.fillRect(x, topY + h - 3.5, w, 3.5);
+    ctx.restore();
+  }
+
   private drawBlock(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -2042,6 +2465,7 @@ export class GameRenderer {
     holdRemaining: number,
     isFlight = false,
     isFlipMode = false,
+    usesSpinOrientation = false,
     worldTheme: WorldTheme = 'neon-circuit',
     gravityDirection: 1 | -1 = 1,
     time = 0,
@@ -2050,6 +2474,7 @@ export class GameRenderer {
     const isSolarForge = worldTheme === 'solar-forge';
     const isCryoSpire = worldTheme === 'cryo-spire';
     const isVoidPrism = worldTheme === 'void-prism';
+    const isFluxCorridor = worldTheme === 'flux-corridor';
     const half = player.size * 0.5;
     const isRewinding = rewindMode === 'rewinding';
     const isFinishing = finishProgress > 0;
@@ -2131,10 +2556,10 @@ export class GameRenderer {
     }
 
     // Subtle squash & stretch on landing (runner mode) + vertical flip in static inverted flight (Level 3).
-    // In gravity-flip mode (Level 4), the 540-deg rotation itself turns the sprite upright <-> upside-down!
+    // When usesSpinOrientation is true (Levels 4 & 5), the 540-deg rotation itself turns the sprite upright <-> upside-down!
     const sx = (isFlight ? 1 : 1 + player.squash * 0.16) * finishScale;
     const sy =
-      (isFlight ? (!isFlipMode && gravityDirection === -1 ? -1 : 1) : 1 - player.squash * 0.16) *
+      (isFlight ? (!usesSpinOrientation && gravityDirection === -1 ? -1 : 1) : 1 - player.squash * 0.16) *
       finishScale;
     ctx.rotate(player.rotation);
     ctx.scale(sx, sy);
@@ -2184,10 +2609,24 @@ export class GameRenderer {
           const nozzleY = half + 4;
 
           ctx.save();
-          // Outer plasma flame cone (icy cyan-violet in Cryo Spire, molten amber in Solar Forge)
-          ctx.shadowColor = isCryoSpire ? '#38e8ff' : '#ff9f1c';
+          // Outer plasma flame cone (polarity-tinted in Flux Corridor, icy cyan-violet in Cryo Spire, molten amber in Solar Forge)
+          const outerCol = isFluxCorridor
+            ? gravityDirection === 1
+              ? '#00c48c'
+              : '#ff2d6b'
+            : isCryoSpire
+              ? '#7c5cff'
+              : '#ff5722';
+          const midCol = isFluxCorridor
+            ? gravityDirection === 1
+              ? '#00f5a0'
+              : '#ffb703'
+            : isCryoSpire
+              ? '#38e8ff'
+              : '#ffd166';
+          ctx.shadowColor = midCol;
           ctx.shadowBlur = 18 * power;
-          ctx.fillStyle = isCryoSpire ? '#7c5cff' : '#ff5722';
+          ctx.fillStyle = outerCol;
           ctx.globalAlpha = 0.9 * power;
           ctx.beginPath();
           ctx.moveTo(-flameW, nozzleY);
@@ -2197,7 +2636,7 @@ export class GameRenderer {
           ctx.fill();
 
           // Mid plasma jet
-          ctx.fillStyle = isCryoSpire ? '#38e8ff' : '#ffd166';
+          ctx.fillStyle = midCol;
           ctx.beginPath();
           ctx.moveTo(-flameW * 0.65, nozzleY);
           ctx.lineTo(0, nozzleY + flameLen * 0.74);
@@ -2207,7 +2646,7 @@ export class GameRenderer {
 
           // White-hot inner core
           ctx.shadowBlur = 0;
-          ctx.fillStyle = isCryoSpire ? '#f0fdff' : '#fff9db';
+          ctx.fillStyle = isCryoSpire || (isFluxCorridor && gravityDirection === 1) ? '#f0fdff' : '#fff9db';
           ctx.beginPath();
           ctx.moveTo(-flameW * 0.32, nozzleY);
           ctx.lineTo(0, nozzleY + flameLen * 0.44);

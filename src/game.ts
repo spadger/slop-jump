@@ -255,6 +255,9 @@ export class PulseVectorGame {
       ...def,
       flightConfig: def.flightConfig ? { ...def.flightConfig } : undefined,
       routeMarkers: def.routeMarkers ? def.routeMarkers.map((m) => ({ ...m })) : undefined,
+      gravityBoundaries: def.gravityBoundaries
+        ? def.gravityBoundaries.map((b) => ({ ...b }))
+        : undefined,
       checkpoints: def.checkpoints.map((c) => ({ ...c, activated: false })),
       zones: def.zones.map((z) => ({ ...z })),
       obstacles: def.obstacles.map((o) => ({ ...o, triggered: false })),
@@ -289,10 +292,28 @@ export class PulseVectorGame {
     return this.getFlightConfig().spawnY;
   }
 
+  private getExpectedGravityAtX(x: number): 1 | -1 {
+    let dir: 1 | -1 = this.level.flightConfig?.gravityDirection ?? 1;
+    const boundaries = this.level.gravityBoundaries;
+    if (boundaries) {
+      for (const b of boundaries) {
+        if (x >= b.flipX) {
+          dir = b.toGravityDirection;
+        }
+      }
+    }
+    return dir;
+  }
+
   private getSpawnGravityDirection(checkpointIndex = -1): 1 | -1 {
     if (checkpointIndex >= 0) {
       const cp = this.level.checkpoints[checkpointIndex];
-      if (cp?.spawnGravityDirection !== undefined) return cp.spawnGravityDirection;
+      if (cp) {
+        if (this.level.gravityBoundaries?.length) {
+          return this.getExpectedGravityAtX(cp.x);
+        }
+        if (cp.spawnGravityDirection !== undefined) return cp.spawnGravityDirection;
+      }
     }
     return this.level.flightConfig?.gravityDirection ?? 1;
   }
@@ -305,7 +326,8 @@ export class PulseVectorGame {
     const spawnY = spawnYOverride ?? this.getSpawnY();
     const gravityDirection = spawnGravityOverride ?? this.getSpawnGravityDirection();
     const isFlipMode = this.level.flightConfig?.controlMode === 'gravity-flip';
-    const initialSpin = isFlipMode && gravityDirection === -1 ? Math.PI : 0;
+    const usesSpinOrientation = isFlipMode || Boolean(this.level.gravityBoundaries?.length);
+    const initialSpin = usesSpinOrientation && gravityDirection === -1 ? Math.PI : 0;
     return {
       x: spawnX,
       y: spawnY,
@@ -764,6 +786,9 @@ export class PulseVectorGame {
     const deltaPx = Math.round(this.level.speed * seconds);
     cp.x = Math.max(0, cp.x - deltaPx);
     cp.zoneName = this.getCurrentZone(cp.x).name;
+    if (this.level.gravityBoundaries?.length) {
+      cp.spawnGravityDirection = this.getExpectedGravityAtX(cp.x);
+    }
 
     const existingDot = this.hudCheckpointMarkersEl.children[debugIdx] as HTMLElement | undefined;
     if (existingDot) {
@@ -777,6 +802,16 @@ export class PulseVectorGame {
       if (this.rewindPhase === 'hold') {
         this.player.x = cp.x;
         this.cameraX = cp.x - this.getPlayerLeadOffset();
+        if (this.level.gravityBoundaries?.length) {
+          const gDir = this.getExpectedGravityAtX(cp.x);
+          this.player.gravityDirection = gDir;
+          const spin = gDir === -1 ? Math.PI : 0;
+          this.player.rotation = spin;
+          this.player.flipSpinAngle = spin;
+          this.player.flipSpinStart = spin;
+          this.player.flipSpinTarget = spin;
+          this.player.flipSpinElapsed = GRAVITY_FLIP_SPIN_SECONDS;
+        }
         this.updateHud();
       }
     }
@@ -1229,10 +1264,13 @@ export class PulseVectorGame {
    */
   private stepFlightGameplay(dt: number): void {
     const p = this.player;
+    const prevX = p.x;
     const prevY = p.y;
     const cfg = this.getFlightConfig();
     const ceilingTopY = cfg.ceilingHeightPx - p.size;
     const isFlipMode = cfg.controlMode === 'gravity-flip';
+    const hasGravityBoundaries = Boolean(this.level.gravityBoundaries?.length);
+    const usesSpinOrientation = isFlipMode || hasGravityBoundaries;
 
     if (p.respawnFlash > 0) {
       p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
@@ -1241,7 +1279,7 @@ export class PulseVectorGame {
       p.flipFlash = Math.max(0, p.flipFlash - dt * 4.5);
     }
 
-    // 1. Vertical control: tap-to-flip gravity (Level 4) OR hold-to-thrust booster (Levels 2–3)
+    // 1. Vertical control: tap-to-flip gravity (Level 4) OR hold-to-thrust booster (Levels 2–3, 5)
     let thrusting = false;
     if (isFlipMode) {
       if (this.jumpJustPressed) {
@@ -1269,7 +1307,7 @@ export class PulseVectorGame {
       p.vy = Math.max(cfg.maxVyDown, Math.min(cfg.maxVyUp, p.vy));
       this.audio.setThrusterActive(false);
     } else {
-      const gDir: 1 | -1 = cfg.gravityDirection ?? 1;
+      const gDir: 1 | -1 = hasGravityBoundaries ? p.gravityDirection : (cfg.gravityDirection ?? 1);
       p.gravityDirection = gDir;
       thrusting = this.jumpHeld;
       p.thrusterActive = thrusting;
@@ -1287,6 +1325,28 @@ export class PulseVectorGame {
     // 2. Integrate horizontal & vertical flight position
     p.x += this.level.speed * dt;
     p.y += p.vy * dt;
+
+    // 2b. Timed gravity-flip boundary midpoints (flips gravity immediately halfway through each 2s boundary)
+    let boundaryFlippedTo: (1 | -1) | null = null;
+    if (this.level.gravityBoundaries) {
+      for (const b of this.level.gravityBoundaries) {
+        if (prevX < b.flipX && p.x >= b.flipX && p.gravityDirection !== b.toGravityDirection) {
+          p.gravityDirection = b.toGravityDirection;
+          p.vy *= cfg.flipBrakeFactor ?? 0.45;
+          p.flipFlash = 1;
+          p.flipSpinStart = p.flipSpinAngle;
+          const approxTarget = p.flipSpinAngle + GRAVITY_FLIP_SPIN_RAD;
+          const parityOffset = p.gravityDirection === -1 ? Math.PI : 0;
+          const fullTurns = Math.round((approxTarget - parityOffset) / (Math.PI * 2));
+          p.flipSpinTarget = parityOffset + fullTurns * Math.PI * 2;
+          p.flipSpinElapsed = 0;
+
+          this.audio.playGravityFlip(p.gravityDirection);
+          this.particles.emitPolarityFlip(p.x + p.size * 0.5, p.y + p.size * 0.5, p.gravityDirection);
+          boundaryFlippedTo = b.toGravityDirection;
+        }
+      }
+    }
 
     // Floor & ceiling bounds resolution (lethal obstacles when cfg.lethalBounds is true)
     p.grounded = false;
@@ -1321,9 +1381,9 @@ export class PulseVectorGame {
       return;
     }
 
-    // 4. Responsive flight pitch tilt (+ 540-deg / 250ms spin on gravity flips in Level 4!)
+    // 4. Responsive flight pitch tilt (+ 540-deg / 250ms spin on gravity flips in Level 4 & Level 5!)
     const targetTilt = Math.max(-0.42, Math.min(0.42, -Math.atan2(p.vy, this.level.speed) * 0.85));
-    if (isFlipMode) {
+    if (usesSpinOrientation) {
       if (p.flipSpinElapsed < GRAVITY_FLIP_SPIN_SECONDS) {
         p.flipSpinElapsed = Math.min(GRAVITY_FLIP_SPIN_SECONDS, p.flipSpinElapsed + dt);
         const rawT = p.flipSpinElapsed / GRAVITY_FLIP_SPIN_SECONDS;
@@ -1354,11 +1414,14 @@ export class PulseVectorGame {
       } else if (thrusting) {
         const gDir = p.gravityDirection;
         const nozzleY = gDir === -1 ? p.y + p.size + 2 : p.y - 2;
+        const coolFlame =
+          this.level.worldTheme === 'cryo-spire' ||
+          (this.level.worldTheme === 'flux-corridor' && gDir === 1);
         this.particles.emitThrusterFlame(
           p.x + p.size * 0.5,
           nozzleY,
           gDir,
-          this.level.worldTheme === 'cryo-spire',
+          coolFlame,
         );
       }
     }
@@ -1371,6 +1434,7 @@ export class PulseVectorGame {
     //    crossing window prevents checkpoints behind DBG from re-triggering on spawn, and DBG always keeps priority)
     const pCenterY = p.y + p.size * 0.5;
     const hasDebugCp = this.getDebugCheckpointIndex() >= 0;
+    let activatedCpThisStep = false;
     for (const cp of this.level.checkpoints) {
       if (cp.activated || cp.isDebug) continue;
       const isRouteGated = cp.minY !== undefined && cp.maxY !== undefined;
@@ -1378,6 +1442,7 @@ export class PulseVectorGame {
       const inY = !isRouteGated || (pCenterY >= cp.minY! && pCenterY <= cp.maxY!);
       if (inX && inY) {
         cp.activated = true;
+        activatedCpThisStep = true;
         if (!hasDebugCp) {
           this.activeCheckpointIndex = cp.index;
         }
@@ -1385,8 +1450,21 @@ export class PulseVectorGame {
         this.audio.playCheckpoint();
         const burstY = isRouteGated ? (cp.minY! + cp.maxY!) * 0.5 - 40 : 0;
         this.particles.emitCheckpointBurst(cp.x, burstY);
-        this.showToast(`CHECKPOINT ${cp.index + 1} EARNED`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
+        if (boundaryFlippedTo !== null) {
+          const flipText = boundaryFlippedTo === -1 ? 'GRAVITY INVERTED' : 'GRAVITY NORMAL';
+          this.showToast(`CHECKPOINT ${cp.index + 1} · ${flipText}`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
+        } else {
+          this.showToast(`CHECKPOINT ${cp.index + 1} EARNED`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
+        }
       }
+    }
+    if (boundaryFlippedTo !== null && !activatedCpThisStep) {
+      this.showToast(
+        boundaryFlippedTo === -1 ? 'GRAVITY INVERTED' : 'GRAVITY RESTORED',
+        boundaryFlippedTo === -1 ? 'Hold Space to boost downward' : 'Hold Space to boost upward',
+        'info',
+        1.6,
+      );
     }
 
     // 8. Beat pulse & HUD update
@@ -1650,6 +1728,9 @@ export class PulseVectorGame {
       this.player.x = this.rewindStartX + (this.rewindTargetX - this.rewindStartX) * easedT;
       this.player.y = this.rewindStartY + (targetY - this.rewindStartY) * easedT;
       this.player.rotation -= ROTATION_SPEED * 2.6 * dt;
+      if (this.level.gravityBoundaries?.length) {
+        this.player.gravityDirection = this.getExpectedGravityAtX(this.player.x);
+      }
 
       this.cameraX = this.player.x - this.getPlayerLeadOffset();
       this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 10);
@@ -1876,6 +1957,12 @@ export class PulseVectorGame {
           index: c.index,
           x: c.x,
           activated: c.activated,
+        })),
+        gravityBoundaries: (this.level.gravityBoundaries ?? []).map((b) => ({
+          startX: b.startX,
+          flipX: b.flipX,
+          endX: b.endX,
+          toGravityDirection: b.toGravityDirection,
         })),
         progressPct: Math.floor(Math.max(0, Math.min(1, this.player.x / this.level.lengthPx)) * 100),
         muted: this.audio.isMuted,

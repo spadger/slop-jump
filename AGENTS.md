@@ -30,7 +30,8 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 - `src/levels/level2.ts` — Level 2 (`02 // SOLAR FORGE`, hold-to-thrust flight mode, 30 bars / 60.0 s at 120 BPM, 0 checkpoints).
 - `src/levels/level3.ts` — Level 3 (`03 // CRYO INVERSION`, upside-down flight mode, 51 bars / 90.0 s at 136 BPM, 3 hard-route-gated checkpoints).
 - `src/levels/level4.ts` — Level 4 (`04 // PHASE RIFT`, tap-to-flip gravity flight mode, 50 bars / 90.9 s at 132 BPM, 3 checkpoints across 2 hard-vs-easy split routes + midpoint).
-- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
+- `src/levels/level5.ts` — Level 5 (`05 // POLARITY GRID`, hold-to-thrust flight with 4 alternating-gravity 15 s sectors, 32 bars / 60.0 s at 128 BPM, 3 divider checkpoints at 2 s flip boundaries).
+- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
 - `public/assets/` — Splash art (`title-hero.png`, `victory-hero.png`).
 
 ## Gameplay Rules (Preserve Unless Explicitly Changed)
@@ -86,7 +87,7 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **Per-level flight config (`level.flightConfig`):** Reusable across future flight levels (`gravity`, `thrustAccel`, `maxVyUp`, `maxVyDown`, `ceilingHeightPx`, `spawnY`, `lethalBounds`).
 - **Level 2 physics (`FIXED_DT = 1/120` s):** `gravity = 1050` px/s², `thrustAccel = 2550` px/s² (`+1500` net climb while Space is held), vertical speed clamped to `[-340, +390]` px/s, corridor height `484` px (`11` tiles), mid-air spawn & rewind hover altitude `spawnY = 218` px. `lethalBounds: true` — touching either the molten floor or overhead ceiling costs 1 life (rendered with crimson-orange hazard teeth). Static forge pillars use a `6` px forgiveness inset and cost 1 life on contact.
 - **Booster visuals & audio:** Holding Space fires a flickering solar-orange/gold/white plasma flame + ember particles directly underneath the cube's under-mounted thruster nozzle along with a smooth booster jet hum (`audio.setThrusterActive`).
-- **Course:** 23 static obstacle formations across 30 bars (no moving obstacles) — 4 s open hover runway, single pillars, 4.5–3.5 tile Flappy-style gates spaced every 1–1.25 bars, rising/diving slalom waves across the 11-tile sky, floating choice islands, and a stepped 2-chamber plasma conduit tunnel.
+- **Course:** 36 static obstacle formations across 30 bars / 60.0 s (no moving obstacles) — 3 s open hover runway, rhythmic alternating pillars & wide 4.5–3.6 tile gates roughly every 0.75–0.85 bars, rising/diving slalom waves across the 11-tile sky, staggered floating forge islands, and a stepped 2-chamber plasma conduit tunnel.
 
 ## Level 3 Current Summary
 
@@ -107,17 +108,23 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **Polarity visuals & audio:** Cube frame, trail, directional pull chevron (`▼`/`▲`), and background gravity filaments shift between magenta-gold (pulling down) and electric cyan-mint (pulling up); each gravity flip physically spins the sprite **540° (`3π` rad) over 250 ms** (`easeOutCubic`) to turn smoothly upright ↔ upside-down while emitting a polarity shockwave burst (`emitPolarityFlip`) and synth sweep (`playGravityFlip`).
 - **Checkpoints & Dual-Route Splits:** 3 checkpoints across 2 hard-vs-easy split routes plus a midpoint safety net — **Split 1** (Bar 11, ~22%: wide lower `EASY ROUTE` vs upper `HARD · CP 1` weave), **CP 2** (Bar 25, ~50% standard full-height checkpoint), and **Split 2** (Bar 34, ~68%: wide upper `EASY ROUTE` vs lower `HARD · CP 3` weave), interwoven with oscillating prism tunnels, floating islands, and 3 staggered amethyst stalactite/stalagmite pairs.
 
+## Level 5 Current Summary
+
+- **File:** `src/levels/level5.ts` (`05 // POLARITY GRID`)
+- **Mode / Theme / Track:** `flight` (`controlMode: 'hold-thrust'` with timed `gravityBoundaries`) · `flux-corridor` (emerald-teal normal sectors ↔ crimson-coral inverted sectors, directional magnetic flux filaments, pulsing reactor ring, coil pylons) · 128 BPM C-minor magnetic synthwave (`flux-corridor`)
+- **Duration & Sectors:** Exactly `60.0` seconds (`32` bars at 128 BPM, `24,000` px at `400` px/s) split into **4 × 15.0 s (8-bar) alternating-gravity sectors**: Sector I Normal (`+1`, 0–15 s), Sector II Inverted (`-1`, 15–30 s), Sector III Normal (`+1`, 30–45 s), Sector IV Inverted (`-1`, 45–60 s).
+- **2-Second Gravity-Flip Boundaries & Divider Checkpoints:** 3 clear obstacle-free `2.0` s (`800` px) boundary corridors centred on `15.0` s, `30.0` s, and `45.0` s (`14–16` s, `29–31` s, `44–46` s) with hazard-trimmed edges, forward warning chevrons, directional post-flip arrows, a blazing midpoint plasma gate, floating `GRAVITY FLIP` banner, and live 2 s boundary progress bar. Crossing the exact halfway point (`flipX`) **immediately flips gravity**, applies `0.45` vertical braking, plays the **540° / 250 ms sprite spin** (identical to Level 4), and activates the divider checkpoint (`CP 1`, `CP 2`, `CP 3`). Respawning (including nudged `DBG` checkpoints via `2`) always restores the exact polarity for that `x` position (`getExpectedGravityAtX`).
+
 ## Planned Future Flight Mechanics (Backlog — Do Not Implement Until Asked)
 
 Remember these mechanics for later Flappy-Bird-style flight levels:
 
-1. Sections where gravity inverts mid-level.
-2. Sections with stronger or weaker gravity.
-3. Moving obstacles.
-4. Sections where the camera rotates (e.g. rocking 45 degrees back and forth).
-5. Collectibles on each level (collect 3 to earn an extra life).
-6. Sections where the booster is unavailable, requiring the player to gain enough altitude beforehand to glide through.
-7. Winning and deploying ad-hoc player checkpoints (using the `c` key) after clearing hard sections — unlike the permanent debug checkpoint (`1`), these ad-hoc checkpoints disappear once the player loses all of their lives.
+1. Sections with stronger or weaker gravity.
+2. Moving obstacles.
+3. Sections where the camera rotates (e.g. rocking 45 degrees back and forth).
+4. Collectibles on each level (collect 3 to earn an extra life).
+5. Sections where the booster is unavailable, requiring the player to gain enough altitude beforehand to glide through.
+6. Winning and deploying ad-hoc player checkpoints (using the `c` key) after clearing hard sections — unlike the permanent debug checkpoint (`1`), these ad-hoc checkpoints disappear once the player loses all of their lives.
 
 ## Testing & Verification
 
