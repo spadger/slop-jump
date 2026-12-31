@@ -87,7 +87,7 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **Per-level flight config (`level.flightConfig`):** Reusable across future flight levels (`gravity`, `thrustAccel`, `maxVyUp`, `maxVyDown`, `ceilingHeightPx`, `spawnY`, `lethalBounds`).
 - **Level 2 physics (`FIXED_DT = 1/120` s):** `gravity = 1050` px/s², `thrustAccel = 2550` px/s² (`+1500` net climb while Space is held), vertical speed clamped to `[-340, +390]` px/s, corridor height `484` px (`11` tiles), mid-air spawn & rewind hover altitude `spawnY = 218` px. `lethalBounds: true` — touching either the molten floor or overhead ceiling costs 1 life (rendered with crimson-orange hazard teeth). Static forge pillars use a `6` px forgiveness inset and cost 1 life on contact.
 - **Booster visuals & audio:** Holding Space fires a flickering solar-orange/gold/white plasma flame + ember particles directly underneath the cube's under-mounted thruster nozzle along with a smooth booster jet hum (`audio.setThrusterActive`).
-- **Course:** 36 static obstacle formations across 30 bars / 60.0 s (no moving obstacles) — 3 s open hover runway, rhythmic alternating pillars & wide 4.5–3.6 tile gates roughly every 0.75–0.85 bars, rising/diving slalom waves across the 11-tile sky, staggered floating forge islands, and a stepped 2-chamber plasma conduit tunnel.
+- **Course:** 33 static obstacle formations (53 blocks) across 30 bars / 60.0 s (no moving obstacles) — 3 s open hover runway, tall floor/ceiling pillars, wide high-to-low fluctuating gates swinging between very low (`0.7–1.0` tiles) and very high (`6.1–6.5` tiles) across the 11-tile sky, staggered floating forge islands, and a low-to-high stepped 2-chamber plasma conduit tunnel.
 
 ## Level 3 Current Summary
 
