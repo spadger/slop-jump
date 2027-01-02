@@ -60,6 +60,7 @@ const DEFAULT_CLIMB_CONFIG: ClimbPhysicsConfig = {
 };
 
 const IMPACT_PAUSE_SECONDS = 0.28;
+const BLACK_HOLE_SWALLOW_SECONDS = 0.95;
 const REWIND_BASE_SPEED = 2800; // px/sec fast scroll-back speed (~6.7x forward speed)
 const MAX_REWIND_SECONDS = 4.0;
 const CHECKPOINT_HOLD_SECONDS = 1.0;
@@ -119,6 +120,8 @@ export class PulseVectorGame {
   private rewindTargetLead = 1.0;
   private lowLeadWarned = false;
   private boostSurgeTimer = 0;
+  private lastHitReason: 'obstacle' | 'fuel' | 'blackhole' = 'obstacle';
+  private impactDuration = IMPACT_PAUSE_SECONDS;
   private extraLifeAwarded = false;
   private cameraTiltRad = 0;
   private introTimer = 0;
@@ -976,6 +979,8 @@ export class PulseVectorGame {
     this.rewindTargetLead = 1.0;
     this.lowLeadWarned = false;
     this.boostSurgeTimer = 0;
+    this.lastHitReason = 'obstacle';
+    this.impactDuration = IMPACT_PAUSE_SECONDS;
     this.extraLifeAwarded = false;
     this.cameraTiltRad = 0;
     this.introTimer = 0;
@@ -2814,16 +2819,23 @@ export class PulseVectorGame {
 
     const zone = this.getCurrentZone(p.x);
     const hitColor = reason === 'fuel' ? '#ff9500' : reason === 'blackhole' ? '#c084fc' : '#ff2d78';
-    this.particles.emitShatter(p.x + p.size * 0.5, p.y + p.size * 0.5, zone.accent, hitColor);
-    this.shakeTimer = reason === 'blackhole' ? 0.36 : 0.28;
-    this.shakeIntensity = reason === 'blackhole' ? 12 : 9;
+    this.lastHitReason = reason;
+    this.impactDuration = reason === 'blackhole' ? BLACK_HOLE_SWALLOW_SECONDS : IMPACT_PAUSE_SECONDS;
+    if (reason === 'blackhole') {
+      // Keep the cube intact during the 0.95 s ingestion so the player watches themselves get spaghettified into the black hole!
+      this.particles.emitShockwave(p.x + p.size * 0.5, p.y + p.size * 0.5, '#c084fc', 54);
+    } else {
+      this.particles.emitShatter(p.x + p.size * 0.5, p.y + p.size * 0.5, zone.accent, hitColor);
+    }
+    this.shakeTimer = reason === 'blackhole' ? 0.55 : 0.28;
+    this.shakeIntensity = reason === 'blackhole' ? 11 : 9;
     this.lives = Math.max(0, this.lives - 1);
     this.renderLifePips();
     this.audio.stopMusic();
 
     this.screen = 'respawning';
     this.rewindPhase = 'impact';
-    this.respawnTimer = IMPACT_PAUSE_SECONDS;
+    this.respawnTimer = this.impactDuration;
     this.rewindStartX = p.x;
     this.rewindStartY = p.y;
     this.rewindStartFuel = this.fuel;
@@ -3194,6 +3206,10 @@ export class PulseVectorGame {
       speedMultiplier: this.speedMultiplier,
       blackHoleLead: this.hasBlackHoleChase() ? this.blackHoleLead : undefined,
       boostSurge: this.boostSurgeTimer,
+      blackHoleSwallowProgress:
+        this.screen === 'respawning' && this.rewindPhase === 'impact' && this.lastHitReason === 'blackhole'
+          ? Math.max(0, Math.min(1, 1 - this.respawnTimer / Math.max(0.01, this.impactDuration)))
+          : 0,
     });
   }
 

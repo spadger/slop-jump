@@ -47,6 +47,8 @@ export interface RenderFrameInput {
   blackHoleLead?: number;
   /** Active visual afterburner surge timer (> 0 right after grabbing an escape speed boost) */
   boostSurge?: number;
+  /** 0..1 progress while the player is being pulled into and spaghettified by the black hole (0 when inactive) */
+  blackHoleSwallowProgress?: number;
 }
 
 export class GameRenderer {
@@ -180,12 +182,15 @@ export class GameRenderer {
     const playerScreenX = frame.player.x - frame.cameraX;
     const bhLead = frame.blackHoleLead !== undefined ? Math.max(0, Math.min(1, frame.blackHoleLead)) : 1;
     const bhDanger = isRiftVelocity && frame.blackHoleLead !== undefined ? 1 - bhLead : 0;
+    const bhSwallowT = isRiftVelocity ? Math.max(0, Math.min(1, frame.blackHoleSwallowProgress ?? 0)) : 0;
     const bhSafeX = Math.max(26, Math.min(88, playerScreenX * 0.25));
+    // As lead drops, the black hole creeps right up behind the cube (leaving room to visibly suck the cube INSIDE it!)
+    const bhCloseX = Math.max(bhSafeX + 40, playerScreenX - 64);
     const bhScreenX = isRiftVelocity && frame.blackHoleLead !== undefined
-      ? bhSafeX + (playerScreenX + 10 - bhSafeX) * Math.pow(bhDanger, 1.15)
+      ? bhSafeX + (bhCloseX - bhSafeX) * Math.pow(bhDanger, 1.08)
       : Math.max(28, Math.min(92, playerScreenX * 0.32));
     const bhScreenY = isRiftVelocity
-      ? Math.max(135, groundY - 145 + bhDanger * 55)
+      ? Math.max(135, groundY - 145 + bhDanger * 52)
       : groundY - (ceilingHeightPx ?? 420) * 0.5;
     const hasChasingBlackHole =
       (isEventHorizon && !isIntro) || (isRiftVelocity && frame.finishProgress === 0);
@@ -367,27 +372,34 @@ export class GameRenderer {
         ctx,
         bhScreenX,
         bhScreenY,
-        Math.min(width, height) * (isRiftVelocity ? 0.095 + bhDanger * 0.032 : 0.088),
+        Math.min(width, height) * (isRiftVelocity ? 0.095 + bhDanger * 0.032 + bhSwallowT * 0.025 : 0.088),
         frame.time,
         frame.beatPulse,
-        Math.max(bhFeedingPulse, bhDanger * 0.55),
+        Math.max(bhFeedingPulse, bhDanger * 0.55, bhSwallowT),
         frame.zone,
       );
       // Gravitational warning tether streams reaching toward the player as the black hole closes in!
-      if (isRiftVelocity && bhDanger > 0.52 && frame.rewindMode === 'none') {
-        const pullAlpha = Math.min(0.85, (bhDanger - 0.52) / 0.48);
+      if (isRiftVelocity && (bhDanger > 0.35 || bhSwallowT > 0) && frame.rewindMode === 'none') {
+        const pullAlpha = bhSwallowT > 0 ? Math.min(0.95, 0.7 + bhSwallowT * 0.25) : Math.min(0.85, (bhDanger - 0.35) / 0.65);
         const pCx = playerScreenX + frame.player.size * 0.5;
         const pCy = groundY - frame.player.y + frame.cameraYOffset - frame.player.size * 0.5;
+        const streamTargetX = bhSwallowT > 0 ? pCx + (bhScreenX - pCx) * (bhSwallowT * bhSwallowT) : pCx - 10;
+        const streamTargetY = bhSwallowT > 0 ? pCy + (bhScreenY - pCy) * (bhSwallowT * bhSwallowT) : pCy;
         ctx.save();
-        for (let i = 0; i < 4; i++) {
-          const wave = Math.sin(frame.time * 9 + i * 1.7) * (16 - pullAlpha * 8);
+        for (let i = 0; i < 5; i++) {
+          const wave = Math.sin(frame.time * 11 + i * 1.6) * (15 - pullAlpha * 7);
           ctx.strokeStyle = i % 2 === 0
-            ? `rgba(192, 132, 252, ${(pullAlpha * 0.65).toFixed(2)})`
-            : `rgba(255, 190, 11, ${(pullAlpha * 0.55).toFixed(2)})`;
-          ctx.lineWidth = 1.6 + pullAlpha * 1.8;
+            ? `rgba(192, 132, 252, ${(pullAlpha * 0.72).toFixed(2)})`
+            : `rgba(255, 190, 11, ${(pullAlpha * 0.62).toFixed(2)})`;
+          ctx.lineWidth = 1.6 + pullAlpha * 2.0;
           ctx.beginPath();
-          ctx.moveTo(pCx - 12, pCy + (i - 1.5) * 8);
-          ctx.quadraticCurveTo((pCx + bhScreenX) * 0.5, (pCy + bhScreenY) * 0.5 + wave, bhScreenX + 18, bhScreenY);
+          ctx.moveTo(streamTargetX, streamTargetY + (i - 2) * 6);
+          ctx.quadraticCurveTo(
+            (streamTargetX + bhScreenX) * 0.5,
+            (streamTargetY + bhScreenY) * 0.5 + wave,
+            bhScreenX + 10,
+            bhScreenY,
+          );
           ctx.stroke();
         }
         ctx.restore();
@@ -422,8 +434,17 @@ export class GameRenderer {
     }
     frame.particles.render(ctx, frame.cameraX, groundY, frame.cameraYOffset);
 
-    // 6. Player cube / thruster pod / polarity core + neon trail (or rewind ghost / ready-hold ring)
-    if ((frame.player.alive || frame.rewindMode === 'rewinding') && !(isRiftVelocity && frame.finishProgress > 0)) {
+    // 6. Player cube / thruster pod / polarity core + neon trail (or rewind ghost / ready-hold ring / black-hole spaghettification!)
+    const bhSpaghetti =
+      isRiftVelocity && frame.blackHoleLead !== undefined && frame.rewindMode === 'none' && frame.finishProgress === 0
+        ? {
+            bhX: bhScreenX,
+            bhY: bhScreenY,
+            proximity: Math.max(0, Math.min(1, (0.85 - bhLead) / 0.85)),
+            swallowT: bhSwallowT,
+          }
+        : undefined;
+    if ((frame.player.alive || frame.rewindMode === 'rewinding' || bhSwallowT > 0) && !(isRiftVelocity && frame.finishProgress > 0)) {
       this.drawPlayer(
         ctx,
         frame.player,
@@ -440,6 +461,7 @@ export class GameRenderer {
         gravityDirection,
         frame.time,
         frame.finishProgress,
+        bhSpaghetti,
       );
       // Subtle EMP static crackle halo around craft while inside a no-booster dead zone
       if (frame.empActive) {
@@ -4740,12 +4762,18 @@ export class GameRenderer {
         ctx.restore();
       }
 
-      // Draw our valiant cyber cube
+      // Draw our valiant cyber cube (visibly spaghettifying during Act 1 as the black hole tries to drag us in!)
       if (cubeScale > 0.08) {
+        const finalePull =
+          t < 0.31
+            ? Math.pow(t / 0.31, 1.2)
+            : t < 0.46
+              ? Math.max(0, 1 - (t - 0.31) / 0.15)
+              : 0;
         ctx.save();
         ctx.translate(cubeX, cubeY);
-        ctx.scale(cubeScale, cubeScale);
-        ctx.rotate(t < 0.31 ? -0.22 : 0.18);
+        ctx.scale(cubeScale * (1 + finalePull * 0.9), cubeScale * (1 - finalePull * 0.42));
+        ctx.rotate(t < 0.31 ? -0.14 : 0.16);
         const sz = 42;
         ctx.fillStyle = '#071326';
         ctx.strokeStyle = overdrive > 0.2 ? '#00f5d4' : '#38e8ff';
@@ -4985,6 +5013,7 @@ export class GameRenderer {
     gravityDirection: 1 | -1 = 1,
     time = 0,
     finishProgress = 0,
+    bhSpaghetti?: { bhX: number; bhY: number; proximity: number; swallowT: number },
   ): void {
     const isSolarForge = worldTheme === 'solar-forge';
     const isCryoSpire = worldTheme === 'cryo-spire';
@@ -4993,6 +5022,8 @@ export class GameRenderer {
     const half = player.size * 0.5;
     const isRewinding = rewindMode === 'rewinding';
     const isFinishing = finishProgress > 0;
+    const spaghProx = bhSpaghetti ? Math.max(0, Math.min(1, bhSpaghetti.proximity)) : 0;
+    const spaghSwallow = bhSpaghetti ? Math.max(0, Math.min(1, bhSpaghetti.swallowT)) : 0;
     // Grow energetically while orbiting in Act 1, then implode smoothly into the singularity at t=0.66!
     const finishScale = isFinishing
       ? finishProgress < 0.52
@@ -5000,11 +5031,12 @@ export class GameRenderer {
         : Math.max(0.02, 1 - (finishProgress - 0.52) / 0.16)
       : 1;
     if (isFinishing && finishScale <= 0.04) return;
+    if (spaghSwallow >= 0.98) return;
 
     const flipPrimary = gravityDirection === 1 ? '#ff4fd8' : '#00f5d4';
     const flipSecondary = gravityDirection === 1 ? '#ffbe0b' : '#a855f7';
 
-    // 1. Smooth glowing motion trail (chromatic spiral ghosts during finish warp, rewind streaks, or polarity trail)
+    // 1. Smooth glowing motion trail (chromatic spiral ghosts during finish warp, rewind streaks, or black-hole-bent trail)
     if (isRewinding) {
       const cx = player.x - cameraX + half;
       const cy = groundY - (player.y - cameraYOffset) - half;
@@ -5022,15 +5054,25 @@ export class GameRenderer {
       for (let i = 0; i < player.trail.length; i++) {
         const pt = player.trail[i];
         const ratio = i / player.trail.length;
-        const tx = pt.x - cameraX + half;
-        const ty = groundY - (pt.y - cameraYOffset) - half;
+        let tx = pt.x - cameraX + half;
+        let ty = groundY - (pt.y - cameraYOffset) - half;
+        if (bhSpaghetti && (spaghProx > 0.04 || spaghSwallow > 0)) {
+          // Older trail points bend & accelerate directly into the chasing black hole maw!
+          const pullFrac = Math.min(1, (1 - ratio) * (0.28 + spaghProx * 0.58 + spaghSwallow * 0.9));
+          tx += (bhSpaghetti.bhX - tx) * pullFrac;
+          ty += (bhSpaghetti.bhY - ty) * pullFrac;
+        }
         const sz = player.size * (isFinishing ? (0.34 + ratio * 0.58) * finishScale : 0.3 + ratio * (isFlight ? 0.38 : 0.5));
-        ctx.globalAlpha = isFinishing ? ratio * 0.45 : ratio * 0.24;
+        ctx.globalAlpha = (isFinishing ? ratio * 0.45 : ratio * 0.24) * (1 - spaghSwallow * 0.85);
         ctx.fillStyle = isFinishing
           ? finishPalette[i % finishPalette.length]
-          : isFlipMode
-            ? flipPrimary
-            : zone.accent;
+          : spaghProx > 0.45 || spaghSwallow > 0
+            ? i % 2 === 0
+              ? '#c084fc'
+              : '#ffbe0b'
+            : isFlipMode
+              ? flipPrimary
+              : zone.accent;
         if (isFinishing) {
           ctx.save();
           ctx.translate(tx, ty);
@@ -5044,9 +5086,69 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 2. Main Cyber Cube (+ thruster pod or gravity-flip polarity emitters)
-    const cx = player.x - cameraX + half;
-    const cy = groundY - (player.y - cameraYOffset) - half;
+    // 2. Main Cyber Cube (+ thruster pod, gravity-flip emitters, or progressive black-hole spaghettification!)
+    const baseCx = player.x - cameraX + half;
+    const baseCy = groundY - (player.y - cameraYOffset) - half;
+    let cx = baseCx;
+    let cy = baseCy;
+    let spaghAngle = 0;
+    let spaghStretch = 1;
+    let spaghPinch = 1;
+    let spaghFade = 1;
+    let spaghCoreShrink = 1;
+
+    if (bhSpaghetti && (spaghProx > 0.01 || spaghSwallow > 0)) {
+      const toBhX = bhSpaghetti.bhX - baseCx;
+      const toBhY = bhSpaghetti.bhY - baseCy;
+      spaghAngle = Math.atan2(toBhY, toBhX);
+      const distToBh = Math.max(1, Math.hypot(toBhX, toBhY));
+      const ux = toBhX / distToBh;
+      const uy = toBhY / distToBh;
+
+      if (spaghSwallow > 0) {
+        // Sucked straight INTO the black hole along a dramatic tidal spiral!
+        const suckEase = spaghSwallow * spaghSwallow * (3 - 2 * spaghSwallow);
+        const swirl = Math.sin(spaghSwallow * Math.PI * 1.65) * 26 * (1 - spaghSwallow);
+        cx = baseCx + toBhX * suckEase - uy * swirl;
+        cy = baseCy + toBhY * suckEase + ux * swirl;
+        spaghAngle = Math.atan2(bhSpaghetti.bhY - cy, bhSpaghetti.bhX - cx);
+        spaghStretch = 2.45 + Math.pow(spaghSwallow, 0.85) * 3.35; // stretches up to 5.8x spaghetti needle!
+        spaghPinch = Math.max(0.09, 0.45 * (1 - spaghSwallow * 0.82));
+        spaghCoreShrink = spaghSwallow > 0.65 ? Math.max(0.06, 1 - (spaghSwallow - 0.65) / 0.35) : 1;
+        spaghFade = spaghSwallow > 0.78 ? Math.max(0, 1 - (spaghSwallow - 0.78) / 0.22) : 1;
+      } else {
+        // Progressive tidal tug & spaghettification as the black hole closes in during gameplay!
+        const easeP = spaghProx * spaghProx * 0.45 + spaghProx * 0.55;
+        const tugPx = easeP * 16;
+        cx = baseCx + ux * tugPx;
+        cy = baseCy + uy * tugPx;
+        spaghStretch = 1 + easeP * 1.45; // up to 2.45x stretched right before getting swallowed!
+        spaghPinch = 1 - easeP * 0.55;   // down to 0.45x pinched thin!
+      }
+
+      // Luminous spaghetti ribbons visibly tearing off the cube's trailing edge straight into the event horizon
+      if (spaghProx > 0.14 || spaghSwallow > 0) {
+        const strandAlpha = Math.min(0.92, (spaghSwallow > 0 ? 0.85 : spaghProx * 0.75) * spaghFade);
+        ctx.save();
+        for (let s = -1; s <= 1; s++) {
+          const perpX = -uy * (s * 7 * spaghPinch);
+          const perpY = ux * (s * 7 * spaghPinch);
+          const grad = ctx.createLinearGradient(cx + perpX, cy + perpY, bhSpaghetti.bhX, bhSpaghetti.bhY);
+          grad.addColorStop(0, s === 0 ? `rgba(0, 245, 255, ${strandAlpha.toFixed(2)})` : `rgba(192, 132, 252, ${(strandAlpha * 0.85).toFixed(2)})`);
+          grad.addColorStop(0.55, `rgba(255, 190, 11, ${(strandAlpha * 0.72).toFixed(2)})`);
+          grad.addColorStop(1, 'rgba(255, 190, 11, 0)');
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = (s === 0 ? 3.2 : 1.8) * (1 + spaghSwallow * 0.6);
+          ctx.beginPath();
+          ctx.moveTo(cx + perpX, cy + perpY);
+          const midX = (cx + bhSpaghetti.bhX) * 0.5 + Math.sin(time * 14 + s * 2) * (6 + spaghProx * 6);
+          const midY = (cy + bhSpaghetti.bhY) * 0.5 + Math.cos(time * 12 + s * 2) * (6 + spaghProx * 6);
+          ctx.quadraticCurveTo(midX, midY, bhSpaghetti.bhX, bhSpaghetti.bhY);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
 
     // Shrinking ready ring while holding 1 second at checkpoint / start
     if (rewindMode === 'hold' && holdRemaining > 0) {
@@ -5068,6 +5170,15 @@ export class GameRenderer {
     ctx.translate(cx, cy);
     if (isRewinding) {
       ctx.globalAlpha = 0.78;
+    } else if (spaghFade < 0.99) {
+      ctx.globalAlpha = spaghFade;
+    }
+
+    // Directional relativistic spaghettification along the exact vector pulling into the black hole!
+    if (spaghStretch > 1.005 || spaghCoreShrink < 0.995) {
+      ctx.rotate(spaghAngle);
+      ctx.scale(spaghStretch * spaghCoreShrink, spaghPinch * spaghCoreShrink);
+      ctx.rotate(-spaghAngle);
     }
 
     // Subtle squash & stretch on landing (runner mode) + vertical flip in static inverted flight (Level 3).
@@ -5076,7 +5187,7 @@ export class GameRenderer {
     const sy =
       (isFlight ? (!usesSpinOrientation && gravityDirection === -1 ? -1 : 1) : 1 - player.squash * 0.16) *
       finishScale;
-    ctx.rotate(player.rotation);
+    ctx.rotate(player.rotation + spaghSwallow * Math.PI * 2.5);
     ctx.scale(sx, sy);
 
     // 2a. Flight-mode attachments: hold-thrust booster flame OR gravity-flip polarity emitters!
