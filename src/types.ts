@@ -136,10 +136,30 @@ export interface Checkpoint {
   spawnGravityDirection?: 1 | -1;
   /** Fuel tank fraction (0..1) captured when the player reached this checkpoint */
   savedFuel?: number;
+  /** Black hole escape lead fraction (0..1) captured when the player reached this checkpoint */
+  savedBlackHoleLead?: number;
   /** Runner speed multiplier (e.g. 0.68, 1.0, 1.45) captured when the player reached this checkpoint */
   savedSpeedMultiplier?: number;
   /** True for playtest debug checkpoints placed via key `1` */
   isDebug?: boolean;
+}
+
+export interface SpeedBoost {
+  id: number;
+  /** World X centre in pixels */
+  x: number;
+  /** World Y centre in pixels above ground */
+  y: number;
+  collected: boolean;
+}
+
+export interface BlackHoleChaseConfig {
+  /** Total lead equivalents lost over the full course (> 1.0 so boosts are required) */
+  totalCreep: number;
+  /** Lead fraction restored by each collected speed boost (clamped at 1.0) */
+  boostRefill: number;
+  /** Minimum boosts required to avoid being swallowed by the chasing black hole */
+  requiredBoosts: number;
 }
 
 export interface WarpPortal {
@@ -329,6 +349,10 @@ export interface LevelDefinition {
   lifeShards?: LifeShard[];
   /** Optional paired teleport wormhole portals that warp the player past impassable barriers */
   warpPortals?: WarpPortal[];
+  /** Collectible black-hole escape speed boosts (Level 11: 4 placed, need at least 3 to outrun the singularity) */
+  speedBoosts?: SpeedBoost[];
+  /** Tuning for the chasing black hole lead meter on Level 11 */
+  blackHoleChaseConfig?: BlackHoleChaseConfig;
   /** Optional custom finish spectacle duration in seconds (default 2.35 s; Level 11 uses 8.0 s) */
   finishAnimSeconds?: number;
   bpm: number;

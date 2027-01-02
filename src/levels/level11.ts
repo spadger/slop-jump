@@ -1,4 +1,4 @@
-import type { Checkpoint, LevelDefinition, WarpPortal, ZoneTheme } from '../types';
+import type { Checkpoint, LevelDefinition, SpeedBoost, WarpPortal, ZoneTheme } from '../types';
 import { LevelBuilder, TILE } from './builder';
 
 const BPM = 128;
@@ -374,16 +374,33 @@ export function createLevel11(): LevelDefinition {
     { index: 3, x: pxAt(52, 0), label: 'CP 4', zoneName: 'SINGULARITY BREAK', activated: false },
   ];
 
+  // 4 Escape Speed Boosts placed on clean jumpable stretches across the run.
+  // Chasing black hole drains 1.85 leads across the full course; each boost restores +0.38 lead.
+  // Verified across all 16 subsets: any 0, 1, or 2 boosts gets swallowed before the Finish Portal,
+  // while ANY 3 of the 4 boosts (or all 4) keeps you ahead of the black hole all the way to the portal!
+  const speedBoosts: SpeedBoost[] = [
+    { id: 1, x: pxAt(13, 2.2), y: 104, collected: false }, // 21.2% — jump off flat runway after CP 1
+    { id: 2, x: pxAt(29, 0.6), y: 104, collected: false }, // 45.5% — mid-air boost on Velocity Gate straightaway
+    { id: 3, x: pxAt(43, 1.0), y: 104, collected: false }, // 67.6% — clean leap after Portal 4 exit
+    { id: 4, x: pxAt(55, 3.6), y: 104, collected: false }, // 87.3% — final escape boost before climax chasm
+  ];
+
   return {
     id: 'level-11',
     number: 11,
     name: '11 // RIFT VELOCITY',
-    subtitle: 'Runner · Teleport Portals · Fast & Slow Speed Orbs · Black Hole Escape',
+    subtitle: 'Runner · Teleport Portals · Speed Orbs · 4 Escape Boosts (Need 3)',
     difficulty: 'RIFT OVERDRIVE',
     mode: 'runner',
     worldTheme: 'rift-velocity',
     musicTrack: 'rift-velocity',
     warpPortals,
+    speedBoosts,
+    blackHoleChaseConfig: {
+      totalCreep: 1.85,
+      boostRefill: 0.38,
+      requiredBoosts: 3,
+    },
     finishAnimSeconds: 8.0,
     bpm: BPM,
     speed: SPEED,

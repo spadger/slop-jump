@@ -108,12 +108,17 @@ export class PulseVectorGame {
   private respawnTimer = 0;
   private pendingFullReset = false;
 
-  // Depleting fuel tank & Level 10 singularity flight state
+  // Depleting fuel tank & Level 10/11 singularity chase state
   private fuel = 1.0;
   private rewindStartFuel = 1.0;
   private rewindTargetFuel = 1.0;
   private lowFuelWarned = false;
   private fuelRefillFlashTimer = 0;
+  private blackHoleLead = 1.0;
+  private rewindStartLead = 1.0;
+  private rewindTargetLead = 1.0;
+  private lowLeadWarned = false;
+  private boostSurgeTimer = 0;
   private extraLifeAwarded = false;
   private cameraTiltRad = 0;
   private introTimer = 0;
@@ -339,10 +344,13 @@ export class PulseVectorGame {
       cameraTiltZones: def.cameraTiltZones ? def.cameraTiltZones.map((t) => ({ ...t })) : undefined,
       lifeShards: def.lifeShards ? def.lifeShards.map((s) => ({ ...s, collected: false })) : undefined,
       warpPortals: def.warpPortals ? def.warpPortals.map((wp) => ({ ...wp, triggered: false })) : undefined,
+      speedBoosts: def.speedBoosts ? def.speedBoosts.map((sb) => ({ ...sb, collected: false })) : undefined,
+      blackHoleChaseConfig: def.blackHoleChaseConfig ? { ...def.blackHoleChaseConfig } : undefined,
       checkpoints: def.checkpoints.map((c) => ({
         ...c,
         activated: false,
         savedFuel: undefined,
+        savedBlackHoleLead: undefined,
         savedSpeedMultiplier: undefined,
       })),
       zones: def.zones.map((z) => ({ ...z })),
@@ -963,6 +971,11 @@ export class PulseVectorGame {
     this.rewindTargetFuel = 1.0;
     this.lowFuelWarned = false;
     this.fuelRefillFlashTimer = 0;
+    this.blackHoleLead = 1.0;
+    this.rewindStartLead = 1.0;
+    this.rewindTargetLead = 1.0;
+    this.lowLeadWarned = false;
+    this.boostSurgeTimer = 0;
     this.extraLifeAwarded = false;
     this.cameraTiltRad = 0;
     this.introTimer = 0;
@@ -1097,6 +1110,30 @@ export class PulseVectorGame {
     return Boolean(this.level.fuelCells && this.level.fuelCells.length > 0);
   }
 
+  private hasBlackHoleChase(): boolean {
+    return Boolean(
+      this.level.speedBoosts &&
+        this.level.speedBoosts.length > 0 &&
+        this.level.blackHoleChaseConfig,
+    );
+  }
+
+  private getCheckpointSavedLead(cpIndex: number): number {
+    if (cpIndex < 0) return 1.0;
+    const saved = this.level.checkpoints[cpIndex]?.savedBlackHoleLead;
+    return saved !== undefined ? Math.max(0, Math.min(1, saved)) : 1.0;
+  }
+
+  private getCollectedBoostCount(): number {
+    const boosts = this.level.speedBoosts;
+    if (!boosts) return 0;
+    let count = 0;
+    for (const b of boosts) {
+      if (b.collected) count++;
+    }
+    return count;
+  }
+
   private getFlightDurationSeconds(): number {
     const segs = this.level.modeSegments;
     if (segs && segs.length > 0) {
@@ -1188,9 +1225,10 @@ export class PulseVectorGame {
 
   private setupFuelHud(): void {
     const hasFuel = this.hasFuelSystem();
+    const hasChase = this.hasBlackHoleChase();
     const hasShards = Boolean(this.level.lifeShards && this.level.lifeShards.length > 0);
     const hasSpeed = this.hasSpeedOrbs();
-    if (!hasFuel && !hasShards && !hasSpeed) {
+    if (!hasFuel && !hasChase && !hasShards && !hasSpeed) {
       this.hudFuelRowEl.classList.add('hidden');
       this.hudFuelEl.innerHTML = '';
       this.hudFuelFillEl = null;
@@ -1200,10 +1238,11 @@ export class PulseVectorGame {
       return;
     }
 
-    if (hasFuel) {
+    if (hasFuel || hasChase) {
+      const tag = hasFuel ? 'FUEL' : 'BH LEAD';
       this.hudFuelEl.classList.remove('hidden');
       this.hudFuelEl.innerHTML =
-        '<span class="hud-fuel-tag">FUEL</span>' +
+        `<span class="hud-fuel-tag">${tag}</span>` +
         '<div class="hud-fuel-bar"><div class="hud-fuel-fill"></div></div>' +
         '<span class="hud-fuel-pct">100%</span>';
       this.hudFuelFillEl = this.hudFuelEl.querySelector('.hud-fuel-fill');
@@ -1218,29 +1257,41 @@ export class PulseVectorGame {
 
   private updateFuelHud(): void {
     const hasFuel = this.hasFuelSystem();
+    const hasChase = this.hasBlackHoleChase();
     const shards = this.level.lifeShards;
     const hasShards = Boolean(shards && shards.length > 0);
     const hasSpeed = this.hasSpeedOrbs();
-    if (!hasFuel && !hasShards && !hasSpeed) {
+    if (!hasFuel && !hasChase && !hasShards && !hasSpeed) {
       this.hudFuelRowEl.classList.add('hidden');
       return;
     }
 
     this.hudFuelRowEl.classList.remove('hidden');
 
-    if (hasFuel && this.hudFuelFillEl && this.hudFuelPctEl) {
-      const clamped = Math.max(0, Math.min(1, this.fuel));
+    if ((hasFuel || hasChase) && this.hudFuelFillEl && this.hudFuelPctEl) {
+      const rawVal = hasFuel ? this.fuel : this.blackHoleLead;
+      const clamped = Math.max(0, Math.min(1, rawVal));
       const pct = Math.round(clamped * 100);
       this.hudFuelEl.classList.remove('hidden');
-      this.hudFuelEl.classList.toggle('low', clamped <= 0.4 && clamped > 0.2);
-      this.hudFuelEl.classList.toggle('critical', clamped <= 0.2);
+      this.hudFuelEl.classList.toggle('low', clamped <= 0.4 && clamped > 0.22);
+      this.hudFuelEl.classList.toggle('critical', clamped <= 0.22);
       this.hudFuelEl.classList.toggle('refill-flash', this.fuelRefillFlashTimer > 0);
       this.hudFuelFillEl.style.width = `${(clamped * 100).toFixed(1)}%`;
       this.hudFuelPctEl.textContent = `${pct}%`;
-      this.hudFuelEl.setAttribute('aria-label', `Fuel tank ${pct}%`);
+      this.hudFuelEl.setAttribute('aria-label', hasFuel ? `Fuel tank ${pct}%` : `Black hole lead ${pct}%`);
     }
 
-    if (hasShards && shards) {
+    if (hasChase && this.level.speedBoosts && this.level.blackHoleChaseConfig) {
+      const got = this.getCollectedBoostCount();
+      const total = this.level.speedBoosts.length;
+      const req = this.level.blackHoleChaseConfig.requiredBoosts;
+      const safe = got >= req;
+      this.hudShardsEl.classList.remove('hidden');
+      this.hudShardsEl.classList.toggle('complete', safe);
+      this.hudShardsEl.textContent = safe
+        ? `⚡ BOOSTS ${got}/${total} · SAFE`
+        : `⚡ BOOSTS ${got}/${total} (NEED ${req})`;
+    } else if (hasShards && shards) {
       const got = this.getCollectedShardCount();
       const total = shards.length;
       const done = this.extraLifeAwarded || got >= total;
@@ -1348,6 +1399,7 @@ export class PulseVectorGame {
         zoneName: zone.name,
         activated: true,
         savedFuel: this.hasFuelSystem() ? this.fuel : undefined,
+        savedBlackHoleLead: this.hasBlackHoleChase() ? this.blackHoleLead : undefined,
         savedSpeedMultiplier: this.speedMultiplier,
         isDebug: true,
       };
@@ -1418,11 +1470,17 @@ export class PulseVectorGame {
       if (this.hasFuelSystem()) {
         this.rewindTargetFuel = cp.savedFuel ?? 1.0;
       }
+      if (this.hasBlackHoleChase()) {
+        this.rewindTargetLead = cp.savedBlackHoleLead ?? 1.0;
+      }
       if (this.rewindPhase === 'hold') {
         this.player.x = cp.x;
         this.cameraX = cp.x - this.getPlayerLeadOffset();
         if (this.hasFuelSystem()) {
           this.fuel = cp.savedFuel ?? 1.0;
+        }
+        if (this.hasBlackHoleChase()) {
+          this.blackHoleLead = cp.savedBlackHoleLead ?? 1.0;
         }
         if (this.level.gravityBoundaries?.length) {
           const gDir = this.getExpectedGravityAtX(cp.x);
@@ -1787,6 +1845,9 @@ export class PulseVectorGame {
     if (this.fuelRefillFlashTimer > 0) {
       this.fuelRefillFlashTimer = Math.max(0, this.fuelRefillFlashTimer - dt);
     }
+    if (this.boostSurgeTimer > 0) {
+      this.boostSurgeTimer = Math.max(0, this.boostSurgeTimer - dt);
+    }
 
     // Idle cyber animation behind welcome / victory screens
     if (this.screen === 'welcome' || this.screen === 'victory') {
@@ -1984,6 +2045,57 @@ export class PulseVectorGame {
     const desiredCamY = p.y > 140 ? (p.y - 140) * 0.82 : 0;
     this.cameraYOffset += (desiredCamY - this.cameraYOffset) * Math.min(1, dt * 8);
 
+    // 7b. Chasing Black Hole Escape Speed Boosts (Level 11: 4 boosts placed, need at least 3 to outrun singularity!)
+    if (this.hasBlackHoleChase()) {
+      const cfg = this.level.blackHoleChaseConfig!;
+      const dx = Math.max(0, p.x - prevX);
+      if (dx > 0 && this.level.lengthPx > 0) {
+        this.blackHoleLead = Math.max(0, this.blackHoleLead - (dx / this.level.lengthPx) * cfg.totalCreep);
+      }
+
+      const boosts = this.level.speedBoosts!;
+      const pCx = p.x + p.size * 0.5;
+      const pCy = p.y + p.size * 0.5;
+      for (const sb of boosts) {
+        if (sb.collected) continue;
+        const dist = Math.hypot(pCx - sb.x, pCy - sb.y);
+        if (dist <= 44) {
+          sb.collected = true;
+          this.blackHoleLead = Math.min(1.0, this.blackHoleLead + cfg.boostRefill);
+          if (this.blackHoleLead >= 0.28) this.lowLeadWarned = false;
+          this.boostSurgeTimer = 1.25;
+          this.fuelRefillFlashTimer = 0.35;
+          const got = this.getCollectedBoostCount();
+          const total = boosts.length;
+          this.audio.playSpeedBoost(got, cfg.requiredBoosts);
+          this.particles.emitPortalFirework(sb.x, sb.y, '#00f5a0', '#00f0ff', false);
+          this.particles.emitShockwave(sb.x, sb.y, '#00f0ff', 58);
+          this.showToast(
+            `SPEED BOOST ${got}/${total}`,
+            got >= cfg.requiredBoosts
+              ? 'Black hole pushed back · Escape velocity locked!'
+              : `Black hole pushed back · Collect ${cfg.requiredBoosts}/${total} to escape`,
+            'checkpoint',
+            1.7,
+          );
+        }
+      }
+
+      if (this.blackHoleLead > 0 && this.blackHoleLead <= 0.22 && !this.lowLeadWarned) {
+        this.lowLeadWarned = true;
+        this.audio.playLowFuelWarning();
+      } else if (this.blackHoleLead >= 0.28) {
+        this.lowLeadWarned = false;
+      }
+
+      if (this.blackHoleLead <= 0 && p.x < this.level.lengthPx) {
+        this.blackHoleLead = 0;
+        this.handleObstacleHit('blackhole');
+        this.jumpJustPressed = false;
+        return;
+      }
+    }
+
     // 8. Checkpoints check (crossing window prevents checkpoints behind DBG from re-triggering on spawn;
     //    debug checkpoint always keeps respawn priority when placed)
     const hasDebugCp = this.getDebugCheckpointIndex() >= 0;
@@ -1991,6 +2103,7 @@ export class PulseVectorGame {
       if (!cp.activated && !cp.isDebug && p.x >= cp.x && p.x <= cp.x + 120) {
         cp.activated = true;
         cp.savedFuel = this.hasFuelSystem() ? this.fuel : undefined;
+        cp.savedBlackHoleLead = this.hasBlackHoleChase() ? this.blackHoleLead : undefined;
         cp.savedSpeedMultiplier = this.speedMultiplier;
         if (!hasDebugCp) {
           this.activeCheckpointIndex = cp.index;
@@ -2692,7 +2805,7 @@ export class PulseVectorGame {
     return aLeft < bRight && aRight > bLeft && aBottom < bTop && aTop > bBottom;
   }
 
-  private handleObstacleHit(reason: 'obstacle' | 'fuel' = 'obstacle'): void {
+  private handleObstacleHit(reason: 'obstacle' | 'fuel' | 'blackhole' = 'obstacle'): void {
     const p = this.player;
     p.alive = false;
     p.thrusterActive = false;
@@ -2700,10 +2813,10 @@ export class PulseVectorGame {
     this.recordBestProgress();
 
     const zone = this.getCurrentZone(p.x);
-    const hitColor = reason === 'fuel' ? '#ff9500' : '#ff2d78';
+    const hitColor = reason === 'fuel' ? '#ff9500' : reason === 'blackhole' ? '#c084fc' : '#ff2d78';
     this.particles.emitShatter(p.x + p.size * 0.5, p.y + p.size * 0.5, zone.accent, hitColor);
-    this.shakeTimer = 0.28;
-    this.shakeIntensity = 9;
+    this.shakeTimer = reason === 'blackhole' ? 0.36 : 0.28;
+    this.shakeIntensity = reason === 'blackhole' ? 12 : 9;
     this.lives = Math.max(0, this.lives - 1);
     this.renderLifePips();
     this.audio.stopMusic();
@@ -2714,11 +2827,13 @@ export class PulseVectorGame {
     this.rewindStartX = p.x;
     this.rewindStartY = p.y;
     this.rewindStartFuel = this.fuel;
+    this.rewindStartLead = this.blackHoleLead;
     this.rewindElapsed = 0;
     this.holdTimer = 0;
 
     const debugIdx = this.getDebugCheckpointIndex();
     const isFuelEmpty = reason === 'fuel';
+    const isBlackHoleEaten = reason === 'blackhole';
 
     if (this.lives > 0) {
       this.pendingFullReset = false;
@@ -2726,12 +2841,15 @@ export class PulseVectorGame {
       this.activeCheckpointIndex = targetIdx;
       this.rewindTargetX = targetIdx >= 0 ? this.level.checkpoints[targetIdx].x : 0;
       this.rewindTargetFuel = targetIdx >= 0 ? this.getCheckpointSavedFuel(targetIdx) : 1.0;
+      this.rewindTargetLead = targetIdx >= 0 ? this.getCheckpointSavedLead(targetIdx) : 1.0;
       const dist = Math.abs(this.rewindStartX - this.rewindTargetX);
       this.rewindDuration =
         dist < 40 ? 0.15 : Math.min(MAX_REWIND_SECONDS, Math.max(0.4, dist / REWIND_BASE_SPEED));
 
       if (isFuelEmpty) {
         this.audio.playFuelEmpty();
+      } else if (isBlackHoleEaten) {
+        this.audio.playBlackHoleSwallow();
       } else {
         this.audio.playHit();
       }
@@ -2739,14 +2857,22 @@ export class PulseVectorGame {
       if (targetIdx >= 0) {
         const cpLabel = this.level.checkpoints[targetIdx]?.label ?? `CP ${targetIdx + 1}`;
         this.showToast(
-          isFuelEmpty ? `OUT OF FUEL — REWINDING TO ${cpLabel}` : `REWINDING TO ${cpLabel}`,
+          isFuelEmpty
+            ? `OUT OF FUEL — REWINDING TO ${cpLabel}`
+            : isBlackHoleEaten
+              ? `EATEN BY BLACK HOLE — REWINDING TO ${cpLabel}`
+              : `REWINDING TO ${cpLabel}`,
           `${this.lives} ${lifeWord} remaining`,
           'danger',
           this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
         );
       } else {
         this.showToast(
-          isFuelEmpty ? 'OUT OF FUEL — REWINDING TO START' : 'REWINDING TO START',
+          isFuelEmpty
+            ? 'OUT OF FUEL — REWINDING TO START'
+            : isBlackHoleEaten
+              ? 'EATEN BY BLACK HOLE — REWINDING TO START'
+              : 'REWINDING TO START',
           `${this.lives} ${lifeWord} remaining`,
           'danger',
           this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
@@ -2759,12 +2885,15 @@ export class PulseVectorGame {
       this.activeCheckpointIndex = debugIdx >= 0 ? debugIdx : -1;
       this.rewindTargetX = debugIdx >= 0 ? this.level.checkpoints[debugIdx].x : 0;
       this.rewindTargetFuel = debugIdx >= 0 ? this.getCheckpointSavedFuel(debugIdx) : 1.0;
+      this.rewindTargetLead = debugIdx >= 0 ? this.getCheckpointSavedLead(debugIdx) : 1.0;
       const dist = Math.abs(this.rewindStartX - this.rewindTargetX);
       this.rewindDuration =
         dist < 40 ? 0.2 : Math.min(MAX_REWIND_SECONDS, Math.max(0.5, dist / REWIND_BASE_SPEED));
 
       if (isFuelEmpty) {
         this.audio.playFuelEmpty();
+      } else if (isBlackHoleEaten) {
+        this.audio.playBlackHoleSwallow();
       } else {
         this.audio.playFullReset();
       }
@@ -2772,10 +2901,14 @@ export class PulseVectorGame {
         debugIdx >= 0
           ? isFuelEmpty
             ? 'OUT OF FUEL · NO LIVES — REWINDING TO DBG'
-            : 'OUT OF LIVES — REWINDING TO DBG'
+            : isBlackHoleEaten
+              ? 'EATEN BY BLACK HOLE · NO LIVES — REWINDING TO DBG'
+              : 'OUT OF LIVES — REWINDING TO DBG'
           : isFuelEmpty
             ? 'OUT OF FUEL · NO LIVES — REWINDING TO START'
-            : 'OUT OF LIVES — REWINDING TO START',
+            : isBlackHoleEaten
+              ? 'EATEN BY BLACK HOLE · NO LIVES — REWINDING TO START'
+              : 'OUT OF LIVES — REWINDING TO START',
         `Restoring all ${this.level.maxLives} lives`,
         'danger',
         this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
@@ -2827,6 +2960,14 @@ export class PulseVectorGame {
           }
         }
       }
+      if (this.hasBlackHoleChase()) {
+        this.blackHoleLead = this.rewindStartLead + (this.rewindTargetLead - this.rewindStartLead) * easedT;
+        for (const sb of this.level.speedBoosts!) {
+          if (sb.collected && this.player.x < sb.x) {
+            sb.collected = false;
+          }
+        }
+      }
       if (this.level.lifeShards && this.level.lifeShards.length > 0) {
         for (const shard of this.level.lifeShards) {
           if (shard.collected && this.player.x < shard.x) {
@@ -2842,6 +2983,7 @@ export class PulseVectorGame {
           if (!cp.isDebug && cp.activated && this.player.x < cp.x) {
             cp.activated = false;
             cp.savedFuel = undefined;
+            cp.savedBlackHoleLead = undefined;
           }
         }
       }
@@ -2896,6 +3038,11 @@ export class PulseVectorGame {
           if (cell.x >= this.rewindTargetX - 20) cell.collected = false;
         }
       }
+      if (this.level.speedBoosts) {
+        for (const sb of this.level.speedBoosts) {
+          if (sb.x >= this.rewindTargetX - 20) sb.collected = false;
+        }
+      }
       if (this.level.lifeShards) {
         for (const shard of this.level.lifeShards) {
           if (shard.x >= this.rewindTargetX - 20) shard.collected = false;
@@ -2905,9 +3052,12 @@ export class PulseVectorGame {
         }
       }
       this.fuel = debugIdx >= 0 ? this.getCheckpointSavedFuel(debugIdx) : 1.0;
+      this.blackHoleLead = debugIdx >= 0 ? this.getCheckpointSavedLead(debugIdx) : 1.0;
       this.speedMultiplier =
         debugIdx >= 0 ? (this.level.checkpoints[debugIdx]?.savedSpeedMultiplier ?? 1.0) : 1.0;
       this.lowFuelWarned = this.fuel <= 0.22;
+      this.lowLeadWarned = this.blackHoleLead <= 0.22;
+      this.boostSurgeTimer = 0;
       this.pendingFullReset = false;
       this.renderLifePips();
       this.showToast(
@@ -2933,6 +3083,11 @@ export class PulseVectorGame {
           if (cell.x >= this.rewindTargetX - 20) cell.collected = false;
         }
       }
+      if (this.level.speedBoosts) {
+        for (const sb of this.level.speedBoosts) {
+          if (sb.x >= this.rewindTargetX - 20) sb.collected = false;
+        }
+      }
       if (this.level.lifeShards) {
         for (const shard of this.level.lifeShards) {
           if (shard.x >= this.rewindTargetX - 20) shard.collected = false;
@@ -2942,11 +3097,17 @@ export class PulseVectorGame {
         this.activeCheckpointIndex >= 0
           ? this.getCheckpointSavedFuel(this.activeCheckpointIndex)
           : 1.0;
+      this.blackHoleLead =
+        this.activeCheckpointIndex >= 0
+          ? this.getCheckpointSavedLead(this.activeCheckpointIndex)
+          : 1.0;
       this.speedMultiplier =
         this.activeCheckpointIndex >= 0
           ? (this.level.checkpoints[this.activeCheckpointIndex]?.savedSpeedMultiplier ?? 1.0)
           : 1.0;
       this.lowFuelWarned = this.fuel <= 0.22;
+      this.lowLeadWarned = this.blackHoleLead <= 0.22;
+      this.boostSurgeTimer = 0;
       const cpLabel =
         this.activeCheckpointIndex >= 0
           ? this.level.checkpoints[this.activeCheckpointIndex]?.label ?? `CP ${this.activeCheckpointIndex + 1}`
@@ -3031,6 +3192,8 @@ export class PulseVectorGame {
       empActive: this.screen === 'playing' && Boolean(this.getActiveNoBoosterZoneAtX(this.player.x)),
       introProgress: this.screen === 'intro' ? Math.min(1, this.introTimer / SUPERNOVA_INTRO_SECONDS) : -1,
       speedMultiplier: this.speedMultiplier,
+      blackHoleLead: this.hasBlackHoleChase() ? this.blackHoleLead : undefined,
+      boostSurge: this.boostSurgeTimer,
     });
   }
 
@@ -3145,6 +3308,17 @@ export class PulseVectorGame {
                 fraction: Number(this.fuel.toFixed(4)),
                 collectedCells: this.getCollectedFuelCount(),
                 totalCells: this.level.fuelCells!.length,
+              },
+            }
+          : {}),
+        ...(this.hasBlackHoleChase()
+          ? {
+              blackHoleChase: {
+                leadPct: Math.round(this.blackHoleLead * 100),
+                leadFraction: Number(this.blackHoleLead.toFixed(4)),
+                collectedBoosts: this.getCollectedBoostCount(),
+                totalBoosts: this.level.speedBoosts!.length,
+                requiredBoosts: this.level.blackHoleChaseConfig!.requiredBoosts,
               },
             }
           : {}),

@@ -43,6 +43,10 @@ export interface RenderFrameInput {
   introProgress?: number;
   /** Active runner speed multiplier (0.68 slow, 1.0 normal, 1.45 fast) */
   speedMultiplier?: number;
+  /** Level 11 chasing black hole lead fraction (1.0 safe -> 0.0 swallowed) */
+  blackHoleLead?: number;
+  /** Active visual afterburner surge timer (> 0 right after grabbing an escape speed boost) */
+  boostSurge?: number;
 }
 
 export class GameRenderer {
@@ -174,9 +178,14 @@ export class GameRenderer {
 
     const ceilingHeightPx = frame.level.flightConfig?.ceilingHeightPx;
     const playerScreenX = frame.player.x - frame.cameraX;
-    const bhScreenX = Math.max(28, Math.min(92, playerScreenX * 0.32));
+    const bhLead = frame.blackHoleLead !== undefined ? Math.max(0, Math.min(1, frame.blackHoleLead)) : 1;
+    const bhDanger = isRiftVelocity && frame.blackHoleLead !== undefined ? 1 - bhLead : 0;
+    const bhSafeX = Math.max(26, Math.min(88, playerScreenX * 0.25));
+    const bhScreenX = isRiftVelocity && frame.blackHoleLead !== undefined
+      ? bhSafeX + (playerScreenX + 10 - bhSafeX) * Math.pow(bhDanger, 1.15)
+      : Math.max(28, Math.min(92, playerScreenX * 0.32));
     const bhScreenY = isRiftVelocity
-      ? Math.max(135, groundY - 145)
+      ? Math.max(135, groundY - 145 + bhDanger * 55)
       : groundY - (ceilingHeightPx ?? 420) * 0.5;
     const hasChasingBlackHole =
       (isEventHorizon && !isIntro) || (isRiftVelocity && frame.finishProgress === 0);
@@ -358,15 +367,37 @@ export class GameRenderer {
         ctx,
         bhScreenX,
         bhScreenY,
-        Math.min(width, height) * (isRiftVelocity ? 0.098 : 0.088),
+        Math.min(width, height) * (isRiftVelocity ? 0.095 + bhDanger * 0.032 : 0.088),
         frame.time,
         frame.beatPulse,
-        bhFeedingPulse,
+        Math.max(bhFeedingPulse, bhDanger * 0.55),
         frame.zone,
       );
+      // Gravitational warning tether streams reaching toward the player as the black hole closes in!
+      if (isRiftVelocity && bhDanger > 0.52 && frame.rewindMode === 'none') {
+        const pullAlpha = Math.min(0.85, (bhDanger - 0.52) / 0.48);
+        const pCx = playerScreenX + frame.player.size * 0.5;
+        const pCy = groundY - frame.player.y + frame.cameraYOffset - frame.player.size * 0.5;
+        ctx.save();
+        for (let i = 0; i < 4; i++) {
+          const wave = Math.sin(frame.time * 9 + i * 1.7) * (16 - pullAlpha * 8);
+          ctx.strokeStyle = i % 2 === 0
+            ? `rgba(192, 132, 252, ${(pullAlpha * 0.65).toFixed(2)})`
+            : `rgba(255, 190, 11, ${(pullAlpha * 0.55).toFixed(2)})`;
+          ctx.lineWidth = 1.6 + pullAlpha * 1.8;
+          ctx.beginPath();
+          ctx.moveTo(pCx - 12, pCy + (i - 1.5) * 8);
+          ctx.quadraticCurveTo((pCx + bhScreenX) * 0.5, (pCy + bhScreenY) * 0.5 + wave, bhScreenX + 18, bhScreenY);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
     if (fuelCells && fuelCells.length > 0) {
       this.drawFuelCells(ctx, fuelCells, frame.cameraX, groundY, frame.cameraYOffset, frame.time, frame.beatPulse);
+    }
+    if (frame.level.speedBoosts && frame.level.speedBoosts.length > 0) {
+      this.drawSpeedBoosts(ctx, frame.level.speedBoosts, frame.cameraX, groundY, frame.cameraYOffset, frame.time, frame.beatPulse);
     }
     if (frame.level.lifeShards && frame.level.lifeShards.length > 0) {
       this.drawLifeShards(ctx, frame.level.lifeShards, frame.cameraX, groundY, frame.cameraYOffset, frame.time, frame.beatPulse);
@@ -461,6 +492,24 @@ export class GameRenderer {
     const speedMult = frame.speedMultiplier ?? 1;
     if (Math.abs(speedMult - 1) > 0.05 && frame.finishProgress === 0 && frame.isPlaying) {
       this.drawSpeedOverlay(ctx, width, height, speedMult, frame.time);
+    }
+    // 5e. Cyan-emerald afterburner surge streaks right after grabbing a Black Hole Escape Speed Boost
+    if ((frame.boostSurge ?? 0) > 0 && frame.finishProgress === 0 && frame.isPlaying) {
+      const surgeAlpha = Math.min(1, (frame.boostSurge ?? 0) / 0.85);
+      ctx.save();
+      ctx.strokeStyle = `rgba(0, 245, 160, ${(surgeAlpha * 0.55).toFixed(2)})`;
+      ctx.lineWidth = 2.4;
+      for (let i = 0; i < 16; i++) {
+        const y = ((i * 53 + 29) % (height - 90)) + 45;
+        const speed = 1350 + (i % 4) * 260;
+        const x = width - ((frame.time * speed + i * 211) % (width + 240));
+        const len = 70 + (i % 3) * 45;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + len, y);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // 6a. Cockpit artificial-horizon pitch ticks when camera is rocking in a Gravity Tide zone
@@ -2154,6 +2203,104 @@ export class GameRenderer {
       ctx.stroke();
       ctx.fillStyle = isDebug ? '#ffe066' : cp.activated ? '#00f5a0' : '#e8f4ff';
       ctx.fillText(cp.label, sx, labelY + 0.5);
+      ctx.restore();
+    }
+  }
+
+  private drawSpeedBoosts(
+    ctx: CanvasRenderingContext2D,
+    boosts: NonNullable<LevelDefinition['speedBoosts']>,
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    time: number,
+    beatPulse: number,
+  ): void {
+    const viewW = this.width;
+    for (const sb of boosts) {
+      if (sb.collected) continue;
+      const sx = sb.x - cameraX;
+      if (sx < -90 || sx > viewW + 90) continue;
+
+      const bob = Math.sin(time * 4.4 + sb.id * 1.4) * 5;
+      const sy = groundY - sb.y + cameraYOffset + bob;
+      const floorY = groundY + cameraYOffset;
+      const pulse = 1 + beatPulse * 0.14;
+
+      ctx.save();
+
+      // Subtle vertical emerald-cyan floor beacon ray so upcoming boosts read from afar
+      const rayGrad = ctx.createLinearGradient(sx, floorY, sx, sy - 34);
+      rayGrad.addColorStop(0, 'rgba(0, 245, 160, 0.24)');
+      rayGrad.addColorStop(0.55, 'rgba(0, 240, 255, 0.1)');
+      rayGrad.addColorStop(1, 'rgba(0, 240, 255, 0)');
+      ctx.fillStyle = rayGrad;
+      ctx.fillRect(sx - 12, sy - 34, 24, Math.max(0, floorY - (sy - 34)));
+
+      ctx.translate(sx, sy);
+
+      // Outer radial plasma aura
+      const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, 44 * pulse);
+      aura.addColorStop(0, 'rgba(0, 245, 160, 0.65)');
+      aura.addColorStop(0.45, 'rgba(0, 240, 255, 0.26)');
+      aura.addColorStop(1, 'rgba(0, 240, 255, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 44 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Counter-rotating dashed turbine ring
+      ctx.save();
+      ctx.rotate(time * 2.8);
+      ctx.strokeStyle = '#00f5a0';
+      ctx.lineWidth = 2.6;
+      ctx.shadowColor = '#00f5a0';
+      ctx.shadowBlur = 14;
+      ctx.setLineDash([12, 7]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 24 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Solid inner core disk
+      ctx.fillStyle = '#041c24';
+      ctx.strokeStyle = '#00f0ff';
+      ctx.lineWidth = 2.4;
+      ctx.shadowColor = '#00f0ff';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Twin animated forward warp chevrons (▶▶)
+      const shift = Math.sin(time * 9) * 1.8;
+      ctx.fillStyle = '#ffffff';
+      for (const ox of [-6 + shift, 3 + shift]) {
+        ctx.beginPath();
+        ctx.moveTo(ox - 3, -7);
+        ctx.lineTo(ox + 6, 0);
+        ctx.lineTo(ox - 3, 7);
+        ctx.lineTo(ox - 0.5, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Crisp floating BOOST tag above ring
+      ctx.shadowBlur = 0;
+      ctx.font = '800 10px "Cabinet Grotesk", "Satoshi", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(3, 18, 26, 0.88)';
+      ctx.strokeStyle = '#00f5a0';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(-29, -46, 58, 17, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#7dffcf';
+      ctx.fillText('⚡ BOOST', 0, -37.2);
+
       ctx.restore();
     }
   }

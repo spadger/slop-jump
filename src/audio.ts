@@ -2330,6 +2330,68 @@ export class CyberAudioEngine {
     osc.stop(now + 0.26);
   }
 
+  /** Thruster plasma afterburner surge when grabbing a Level 11 black-hole escape speed boost */
+  playSpeedBoost(collected: number, required: number): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+
+    const baseFreq = 440 + Math.min(collected, 4) * 75;
+    const notes = collected >= required ? [baseFreq, baseFreq * 1.25, baseFreq * 1.5, baseFreq * 2] : [baseFreq, baseFreq * 1.5];
+
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i === 0 ? 'sawtooth' : 'triangle';
+      const t = now + i * 0.045;
+      osc.frequency.setValueAtTime(freq * 0.85, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.15, t + 0.16);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(3200, t);
+      filter.frequency.exponentialRampToValueAtTime(900, t + 0.24);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.18, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(sfxBus);
+      osc.start(t);
+      osc.stop(t + 0.27);
+    });
+  }
+
+  /** Deep singularity implosion gulp when the chasing black hole overtakes and swallows the player */
+  playBlackHoleSwallow(): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(190, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.42);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(950, now);
+    filter.frequency.exponentialRampToValueAtTime(110, now + 0.42);
+
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.32, now + 0.03);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    sub.connect(filter);
+    filter.connect(subGain);
+    subGain.connect(sfxBus);
+    sub.start(now);
+    sub.stop(now + 0.48);
+  }
+
   /**
    * 8.0-second Level 11 Black Hole Escape Finale soundscape:
    * 0.0–2.5s deep singularity gravitational roar pulling backward ->
