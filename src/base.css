@@ -14,13 +14,10 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  scroll-behavior: smooth;
   hanging-punctuation: first last;
-  scroll-padding-top: var(--space-16);
 }
 
 body {
-  min-height: 100dvh;
   line-height: 1.5;
   font-family: var(--font-body, sans-serif);
   font-size: var(--text-base);

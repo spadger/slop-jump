@@ -46,6 +46,9 @@ export class GameRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private width = 1280;
   private height = 720;
+  private cssWidth = 1280;
+  private cssHeight = 720;
+  private viewScale = 1;
   private dpr = 1;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -73,32 +76,44 @@ export class GameRenderer {
   private getGroundYForLevel(level: LevelDefinition): number {
     if (level.mode === 'flight' || Boolean(level.flightConfig)) {
       const ceilingH = level.flightConfig?.ceilingHeightPx ?? 484;
-      const topClearance = 98; // cleanly clears top HUD bar + centred fuel tank row
+      const topClearance = Math.max(106, Math.ceil(110 / this.viewScale)); // cleanly clears top HUD bar + centred fuel tank row at all zoom levels
       const slack = this.height - topClearance - ceilingH;
-      if (slack >= 64) {
+      if (slack >= 48) {
         // Centre the tall flight corridor comfortably below the HUD with glowing floor below
-        const bottomMargin = Math.max(64, Math.round(slack * 0.52));
+        const bottomMargin = Math.max(48, Math.round(slack * 0.52));
         return Math.round(this.height - bottomMargin);
       }
-      return Math.round(this.height * 0.88);
+      return Math.round(topClearance + ceilingH);
     }
     return this.groundScreenY;
   }
 
   resize(): void {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.width = Math.max(320, window.innerWidth);
-    this.height = Math.max(320, window.innerHeight);
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
-    this.canvas.style.width = `${this.width}px`;
-    this.canvas.style.height = `${this.height}px`;
-    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const parent = this.canvas.parentElement;
+    const rect = parent ? parent.getBoundingClientRect() : null;
+    const vv = window.visualViewport;
+    const rawW = rect && rect.width > 0 ? rect.width : (vv ? vv.width : window.innerWidth);
+    const rawH = rect && rect.height > 0 ? rect.height : (vv ? vv.height : window.innerHeight);
+    this.cssWidth = Math.max(320, Math.round(rawW));
+    this.cssHeight = Math.max(240, Math.round(rawH));
+    // Keep enough virtual height so flight corridors (484 px) + fixed CSS HUD (~110 px) + floor
+    // always fit cleanly beneath the top HUD even on short laptop viewports or zoomed browsers.
+    this.viewScale = this.cssHeight < 680 ? Math.max(0.48, (this.cssHeight - 110) / 540) : 1;
+    this.width = this.cssWidth / this.viewScale;
+    this.height = this.cssHeight / this.viewScale;
+    this.canvas.width = Math.round(this.cssWidth * this.dpr);
+    this.canvas.height = Math.round(this.cssHeight * this.dpr);
+    this.canvas.style.width = '100%';
+    this.canvas.style.height = '100%';
+    const scale = this.dpr * this.viewScale;
+    this.ctx.setTransform(scale, 0, 0, scale, 0, 0);
   }
 
   render(frame: RenderFrameInput): void {
     const ctx = this.ctx;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const scale = this.dpr * this.viewScale;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
     if (frame.level.mode === 'climb') {
       this.renderClimbScene(frame);
       return;
@@ -4369,12 +4384,20 @@ export class GameRenderer {
   getFpsMeterBounds(): { x: number; y: number; w: number; h: number } {
     const w = 158;
     const h = 24;
-    return { x: 10, y: this.height - h - 10, w, h };
+    return {
+      x: 10 * this.viewScale,
+      y: (this.height - h - 10) * this.viewScale,
+      w: w * this.viewScale,
+      h: h * this.viewScale,
+    };
   }
 
   private drawDebugOverlay(ctx: CanvasRenderingContext2D, _h: number, fps: number, frameTimeMs: number): void {
     ctx.save();
-    const { x, y, w: boxW, h: boxH } = this.getFpsMeterBounds();
+    const boxW = 158;
+    const boxH = 24;
+    const x = 10;
+    const y = this.height - boxH - 10;
     ctx.fillStyle = 'rgba(6, 9, 22, 0.72)';
     ctx.strokeStyle = 'rgba(120, 210, 255, 0.2)';
     ctx.lineWidth = 1;

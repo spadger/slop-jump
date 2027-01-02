@@ -93,6 +93,7 @@ export class PulseVectorGame {
   private readonly audio: CyberAudioEngine;
   private readonly particles = new ParticlePool(600);
   private readonly ac = new AbortController();
+  private viewportObserver: ResizeObserver | null = null;
 
   private save: SaveData;
   private selectedLevelId: string;
@@ -499,10 +500,45 @@ export class PulseVectorGame {
     };
   }
 
+  private syncViewportLock(): void {
+    if (window.scrollX !== 0 || window.scrollY !== 0) {
+      window.scrollTo(0, 0);
+    }
+    if (document.documentElement.scrollTop !== 0) {
+      document.documentElement.scrollTop = 0;
+    }
+    if (document.body.scrollTop !== 0) {
+      document.body.scrollTop = 0;
+    }
+    const appEl = document.getElementById('app');
+    const vv = window.visualViewport;
+    if (appEl) {
+      const vvTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+      appEl.style.setProperty('--vv-top', `${vvTop}px`);
+    }
+    this.renderer.resize();
+  }
+
   private bindEvents(): void {
     const sig = { signal: this.ac.signal };
 
-    window.addEventListener('resize', () => this.renderer.resize(), sig);
+    this.syncViewportLock();
+    window.addEventListener('resize', () => this.syncViewportLock(), sig);
+    window.addEventListener('scroll', () => {
+      if (window.scrollX !== 0 || window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
+    }, sig);
+    document.addEventListener('fullscreenchange', () => this.syncViewportLock(), sig);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => this.syncViewportLock(), sig);
+      window.visualViewport.addEventListener('scroll', () => this.syncViewportLock(), sig);
+    }
+    const appEl = document.getElementById('app');
+    if (appEl && typeof ResizeObserver !== 'undefined') {
+      this.viewportObserver = new ResizeObserver(() => this.renderer.resize());
+      this.viewportObserver.observe(appEl);
+    }
 
     // Keyboard controls
     window.addEventListener(
@@ -580,15 +616,21 @@ export class PulseVectorGame {
           return;
         }
 
-        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'KeyW') {
+          if (this.screen === 'intro') {
+            e.preventDefault();
+            return;
+          }
           if (this.screen === 'playing' || this.screen === 'respawning') {
             e.preventDefault();
-            if (!e.repeat) {
-              this.jumpJustPressed = true;
-              this.orbConsumedOnPress = false;
-              this.player.jumpBufferTimer = JUMP_BUFFER_TIME;
+            if (e.code !== 'ArrowDown') {
+              if (!e.repeat) {
+                this.jumpJustPressed = true;
+                this.orbConsumedOnPress = false;
+                this.player.jumpBufferTimer = JUMP_BUFFER_TIME;
+              }
+              this.jumpHeld = true;
             }
-            this.jumpHeld = true;
           }
         }
       },
@@ -897,6 +939,8 @@ export class PulseVectorGame {
     this.welcomeScreenEl.classList.add('hidden');
     this.pauseScreenEl.classList.add('hidden');
     this.victoryScreenEl.classList.add('hidden');
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    this.syncViewportLock();
     this.syncClimbTouchControls();
 
     // Level 10 opens with a 5.0-second procedural supernova -> black hole formation cinematic
@@ -2966,6 +3010,8 @@ export class PulseVectorGame {
       this.rafId = null;
     }
     this.ac.abort();
+    this.viewportObserver?.disconnect();
+    this.viewportObserver = null;
     this.audio.dispose();
   }
 }
