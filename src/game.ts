@@ -2232,12 +2232,18 @@ export class PulseVectorGame {
     } else {
       p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
     }
+    if (this.jumpJustPressed) {
+      p.jumpBufferTimer = 0.085;
+    } else {
+      p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
+    }
     if (p.squash > 0) p.squash = Math.max(0, p.squash - dt * 6);
     if (p.respawnFlash > 0) p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
     if (p.flipFlash > 0) p.flipFlash = Math.max(0, p.flipFlash - dt * 4.5);
 
     // 1. Instant vertical teleport to opposite wall on click / Space / tap!
-    if (this.jumpJustPressed && p.coyoteTimer > 0) {
+    if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
+      p.jumpBufferTimer = 0;
       const newGDir: 1 | -1 = p.gravityDirection === 1 ? -1 : 1;
       const oldCenterY = p.y + p.size * 0.5;
       const pL = p.x + 5;

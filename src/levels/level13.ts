@@ -52,39 +52,214 @@ export function createLevel13(): LevelDefinition {
 
   const pxAt = (bar: number, beat = 0): number => b.xAt(bar, beat);
 
-  /** Floor spike cluster for Spider Mode */
-  const floorSpikes = (bar: number, beat: number, count: number): void => {
-    const x0 = pxAt(bar, beat);
+  /**
+   * Pixel-exact floor hazard filler for Cyber Spider Mode:
+   * fills [x0, x1] strictly inside bounds with spikes, tall spiked monoliths, or saws.
+   */
+  const fillFloorHazard = (
+    x0: number,
+    x1: number,
+    style: 'spikes' | 'wall3' | 'wall4' | 'saw' = 'spikes',
+  ): void => {
+    const span = Math.floor(x1 - x0);
+    if (span < TILE) return;
+    if (style === 'saw' && span >= TILE * 2) {
+      const cx = Math.round((x0 + x1) * 0.5);
+      b.raw('saw', cx - 34, 6, 68, 68);
+      // Guard flanks with spikes if wide enough
+      if (cx - 34 - x0 >= TILE) {
+        const leftCount = Math.floor((cx - 34 - x0) / TILE);
+        for (let i = 0; i < leftCount; i++) b.raw('spike', x0 + i * TILE, 0, TILE, TILE);
+      }
+      if (x1 - (cx + 34) >= TILE) {
+        const rightCount = Math.floor((x1 - (cx + 34)) / TILE);
+        for (let i = 0; i < rightCount; i++) b.raw('spike', cx + 34 + i * TILE, 0, TILE, TILE);
+      }
+      return;
+    }
+    const count = Math.floor(span / TILE);
+    if ((style === 'wall3' || style === 'wall4') && count >= 2) {
+      const hTiles = style === 'wall4' ? 4 : 3;
+      const wallCount = Math.min(count, 3);
+      const wallX = x0 + Math.floor(((count - wallCount) * TILE) / 2);
+      b.raw('block', wallX, 0, wallCount * TILE, hTiles * TILE);
+      for (let i = 0; i < wallCount; i++) {
+        b.raw('spike', wallX + i * TILE, hTiles * TILE, TILE, TILE);
+      }
+      // Fill remaining flanking tiles with floor spikes
+      for (let x = x0; x + TILE <= wallX; x += TILE) {
+        b.raw('spike', x, 0, TILE, TILE);
+      }
+      for (let x = wallX + wallCount * TILE; x + TILE <= x1; x += TILE) {
+        b.raw('spike', x, 0, TILE, TILE);
+      }
+      return;
+    }
     for (let i = 0; i < count; i++) {
       b.raw('spike', x0 + i * TILE, 0, TILE, TILE);
     }
   };
 
-  /** Ceiling spike cluster hanging down from the 440 px Spider ceiling rail */
-  const ceilSpikes = (bar: number, beat: number, count: number): void => {
-    const x0 = pxAt(bar, beat);
+  /**
+   * Pixel-exact ceiling hazard filler for Cyber Spider Mode:
+   * fills [x0, x1] hanging down from CEILING_PX (440 px) with ceiling spikes, monoliths, or saws.
+   */
+  const fillCeilHazard = (
+    x0: number,
+    x1: number,
+    style: 'spikes' | 'wall3' | 'wall4' | 'saw' = 'spikes',
+  ): void => {
+    const span = Math.floor(x1 - x0);
+    if (span < TILE) return;
+    if (style === 'saw' && span >= TILE * 2) {
+      const cx = Math.round((x0 + x1) * 0.5);
+      b.raw('saw', cx - 34, CEILING_PX - 74, 68, 68);
+      if (cx - 34 - x0 >= TILE) {
+        const leftCount = Math.floor((cx - 34 - x0) / TILE);
+        for (let i = 0; i < leftCount; i++) b.raw('ceiling_spike', x0 + i * TILE, CEILING_PX - TILE, TILE, TILE);
+      }
+      if (x1 - (cx + 34) >= TILE) {
+        const rightCount = Math.floor((x1 - (cx + 34)) / TILE);
+        for (let i = 0; i < rightCount; i++) {
+          b.raw('ceiling_spike', cx + 34 + i * TILE, CEILING_PX - TILE, TILE, TILE);
+        }
+      }
+      return;
+    }
+    const count = Math.floor(span / TILE);
+    if ((style === 'wall3' || style === 'wall4') && count >= 2) {
+      const hTiles = style === 'wall4' ? 4 : 3;
+      const wallCount = Math.min(count, 3);
+      const wallX = x0 + Math.floor(((count - wallCount) * TILE) / 2);
+      const bottomY = CEILING_PX - hTiles * TILE;
+      b.raw('block', wallX, bottomY, wallCount * TILE, hTiles * TILE);
+      for (let i = 0; i < wallCount; i++) {
+        b.raw('ceiling_spike', wallX + i * TILE, bottomY - TILE, TILE, TILE);
+      }
+      for (let x = x0; x + TILE <= wallX; x += TILE) {
+        b.raw('ceiling_spike', x, CEILING_PX - TILE, TILE, TILE);
+      }
+      for (let x = wallX + wallCount * TILE; x + TILE <= x1; x += TILE) {
+        b.raw('ceiling_spike', x, CEILING_PX - TILE, TILE, TILE);
+      }
+      return;
+    }
     for (let i = 0; i < count; i++) {
       b.raw('ceiling_spike', x0 + i * TILE, CEILING_PX - TILE, TILE, TILE);
     }
   };
 
-  /** Solid floor pillar topped with spikes (forces spider to teleport UP to ceiling!) */
-  const floorWall = (bar: number, beat: number, wTiles: number, hTiles: number): void => {
-    const x0 = pxAt(bar, beat);
-    b.raw('block', x0, 0, wTiles * TILE, hTiles * TILE);
-    for (let i = 0; i < wTiles; i++) {
-      b.raw('spike', x0 + i * TILE, hTiles * TILE, TILE, TILE);
+  /**
+   * Builds a relentless Geometry-Dash-style Cyber Spider opposing-pocket chain.
+   * For every step, the destination wall is blocked right up to pocketStart (punishing early clicks)
+   * and the current wall is blocked right at pocketStart + pocketPx (punishing late clicks).
+   */
+  interface SpiderStep {
+    /** Distance to scuttle on the newly reached wall before the next pocket opens */
+    runPx: number;
+    /** Exact safe click pocket width where BOTH walls are clear (px) */
+    pocketPx: number;
+    /** Hazard placed on the current wall immediately after the pocket */
+    style: 'spikes' | 'wall3' | 'wall4' | 'saw';
+  }
+  const spiderGauntlet = (
+    startX: number,
+    startWall: 'floor' | 'ceil',
+    steps: SpiderStep[],
+  ): { endX: number; endWall: 'floor' | 'ceil' } => {
+    let wall: 'floor' | 'ceil' = startWall;
+    let curX = startX;
+    // Track continuous hazard spans on each wall to guarantee zero overlaps!
+    let oppHazStart = startX - 180;
+    for (const s of steps) {
+      const pocketStart = curX;
+      const pocketEnd = curX + s.pocketPx;
+      // Block the opposite (destination) wall right up to pocketStart so clicking early kills you!
+      if (wall === 'floor') {
+        fillCeilHazard(oppHazStart, pocketStart, s.style === 'wall4' ? 'wall3' : 'spikes');
+      } else {
+        fillFloorHazard(oppHazStart, pocketStart, s.style === 'wall4' ? 'wall3' : 'spikes');
+      }
+      // Next pocket opens after running s.runPx on the destination wall
+      const nextPocketStart = pocketEnd + s.runPx;
+      // Block the old wall starting right at pocketEnd all the way to nextPocketStart!
+      if (wall === 'floor') {
+        fillFloorHazard(pocketEnd, nextPocketStart, s.style);
+      } else {
+        fillCeilHazard(pocketEnd, nextPocketStart, s.style);
+      }
+      // After flipping to destination wall, the old wall is now the opposite wall for the next step
+      oppHazStart = nextPocketStart;
+      wall = wall === 'floor' ? 'ceil' : 'floor';
+      curX = nextPocketStart;
+    }
+    return { endX: curX, endWall: wall };
+  };
+
+  /**
+   * Spiked mid-air Cyber Spider deck:
+   * - safeSide: 'bottom' -> spikes cover the TOP (must latch onto UNDERSIDE from floor!)
+   * - safeSide: 'top'    -> ceiling spikes cover the UNDERSIDE (must latch onto TOP from ceiling!)
+   */
+  const spikedSpiderDeck = (
+    x0: number,
+    yTiles: number,
+    wTiles: number,
+    safeSide: 'bottom' | 'top',
+  ): void => {
+    const yPx = yTiles * TILE;
+    b.raw('block', x0, yPx, wTiles * TILE, TILE);
+    if (safeSide === 'bottom') {
+      for (let i = 0; i < wTiles; i++) {
+        b.raw('spike', x0 + i * TILE, yPx + TILE, TILE, TILE);
+      }
+    } else {
+      for (let i = 0; i < wTiles; i++) {
+        b.raw('ceiling_spike', x0 + i * TILE, yPx - TILE, TILE, TILE);
+      }
     }
   };
 
-  /** Solid ceiling pillar with underside spikes (forces spider to teleport DOWN to floor!) */
-  const ceilWall = (bar: number, beat: number, wTiles: number, hTiles: number): void => {
-    const x0 = pxAt(bar, beat);
-    const bottomY = CEILING_PX - hTiles * TILE;
-    b.raw('block', x0, bottomY, wTiles * TILE, hTiles * TILE);
-    for (let i = 0; i < wTiles; i++) {
-      b.raw('ceiling_spike', x0 + i * TILE, bottomY - TILE, TILE, TILE);
+  /**
+   * Tight Spider Squeeze Overhang:
+   * Places a spiked low-clearance block leaving ONLY ~68-74 px of vertical clearance
+   * so the 40 px cyber-spider barely squeezes underneath (floor squeeze) or above (ceiling squeeze)!
+   */
+  const spiderSqueeze = (
+    x0: number,
+    wTiles: number,
+    lane: 'floor' | 'ceil',
+    clearancePx = 68,
+  ): void => {
+    const wPx = wTiles * TILE;
+    if (lane === 'floor') {
+      // Spider runs along y = 0..40; overhang bottom sits at clearancePx (~68 px) with spikes on TOP!
+      b.raw('block', x0, clearancePx, wPx, TILE);
+      for (let i = 0; i < wTiles; i++) {
+        b.raw('spike', x0 + i * TILE, clearancePx + TILE, TILE, TILE);
+      }
+    } else {
+      // Spider runs along ceiling y = 400..440; overhang top sits at CEILING_PX - clearancePx (~372 px) with spikes BELOW!
+      const blockY = CEILING_PX - clearancePx - TILE;
+      b.raw('block', x0, blockY, wPx, TILE);
+      for (let i = 0; i < wTiles; i++) {
+        b.raw('ceiling_spike', x0 + i * TILE, blockY - TILE, TILE, TILE);
+      }
     }
+  };
+
+  /**
+   * Micro-Pocket Needle Trap:
+   * A tiny 2-tile (88 px) safe landing slot wedged tightly between lethal spikes on BOTH sides,
+   * barely wide enough to fit the 40 px spider on a precision vertical teleport!
+   */
+  const microLedge = (
+    x0: number,
+    yTiles: number,
+    wTiles: number,
+    safeSide: 'bottom' | 'top',
+  ): void => {
+    spikedSpiderDeck(x0, yTiles, wTiles, safeSide);
   };
 
   /** Moving vertical flight gate */
@@ -180,40 +355,106 @@ export function createLevel13(): LevelDefinition {
   };
 
   // =========================================================================
-  // ACT I: CYBER SPIDER MODE (0:00 – 0:30 | Bars 0–16)
-  // Click / Space / Tap instantly teleports vertically to the opposite wall!
+  // ACT I: DEMON-GRADE CYBER SPIDER MODE (0:00 – 0:30 | Bars 0–16, x = 0..12,000)
+  // Brutal high-APM Spider teleport chains + tight low-clearance squeeze tunnels
+  // (~68 px headroom) + razor-narrow 88-108 px micro-pockets that barely fit the 40 px spider!
   // =========================================================================
-  // Zone 1 (Bars 0–8): Clear introductory wall-to-wall blinks -> pillar slalom -> mid-air spider deck
-  floorSpikes(1, 2.0, 3);               // Blink UP to ceiling!
-  ceilSpikes(2, 2.2, 3);                // Blink DOWN to floor!
-  floorWall(3, 2.0, 2, 3);              // Blink UP over floor monolith!
-  ceilWall(4, 2.2, 2, 3);               // Blink DOWN under ceiling monolith!
 
-  // Mid-Air Spider Deck #1 (Bars 5.4–6.8):
-  // Snap UP onto the underside of the floating deck to dodge floor spikes, then snap DOWN onto its top or ceiling!
-  b.raw('block', pxAt(5, 1.4), 5 * TILE, 5 * TILE, TILE);
-  floorSpikes(5, 2.2, 4);
-  ceilSpikes(6, 2.6, 3);
-  floorWall(7, 1.6, 2, 3);
+  // --- ZONE 1: ARACHNID GRID (0:00 – 0:15, x = 0..6,000) ---
+  // Setpiece 1 (x = 560..2,240): 8-click Rapid-Fire Micro-Pocket Opener (112 -> 94 px pockets!)
+  // Plus a tight 68 px floor squeeze & ceiling squeeze right inside the run lanes!
+  spiderGauntlet(560, 'floor', [
+    { pocketPx: 112, runPx: 120, style: 'spikes' },
+    { pocketPx: 108, runPx: 116, style: 'wall3' },
+    { pocketPx: 104, runPx: 124, style: 'saw' },
+    { pocketPx: 100, runPx: 108, style: 'wall4' },
+    { pocketPx: 98, runPx: 112, style: 'spikes' },
+    { pocketPx: 96, runPx: 116, style: 'wall3' },
+    { pocketPx: 94, runPx: 112, style: 'saw' },
+    { pocketPx: 94, runPx: 110, style: 'wall4' },
+  ]);
+  // Ends on FLOOR at x = 2,264!
+  // Tight 68 px FLOOR SQUEEZE TUNNEL right out of Setpiece 1 (spider barely fits underneath!)
+  spiderSqueeze(2290, 4, 'floor', 68);           // x = 2290..2466, only 68 px clearance for 40 px spider!
 
-  // CP 1 at Bar 8.0 (0:15) — clean corridor safe on either floor or ceiling!
+  // Setpiece 2 (x = 2,520..3,660): Tight Twin One-Sided Spiked Micro-Decks!
+  // Floor spikes start at 2600; click UP inside narrow [2520..2600] under Deck A (4 tiles, safe UNDERSIDE)!
+  fillCeilHazard(2500, 2808, 'spikes');
+  microLedge(2540, 5, 4, 'bottom');              // x = 2540..2716, underside y = 180, spiked TOP
+  fillFloorHazard(2580, 2756, 'wall3');          // monolith directly under Deck A
+  // Click DOWN into razor 84 px floor pocket [2756..2840], then IMMEDIATELY click UP to ceiling [2808..2896]!
+  fillFloorHazard(2896, 3360, 'spikes');
+  // Snap DOWN inside tiny 96 px window [3080..3176] onto Deck B (5 tiles, safe TOP, spiked UNDERSIDE)!
+  microLedge(3080, 4, 5, 'top');                 // x = 3080..3300, safe top y = 220
+  fillCeilHazard(3180, 3440, 'wall3');           // ceiling monolith forces snap DOWN onto Deck B!
+  // Drop off Deck B (x = 3300) -> lands cleanly on floor ~x = 3457 (floor clear from 3360..3660),
+  // straight into a tight 68 px FLOOR SQUEEZE before Setpiece 3!
+  spiderSqueeze(3470, 3, 'floor', 68);           // x = 3470..3602
 
-  // Zone 2 (Bars 8–16): Faster beat-synced spider zig-zags + twin mid-air spider decks
-  ceilSpikes(8, 2.6, 3);
-  floorSpikes(9, 1.8, 3);
-  ceilWall(10, 0.8, 2, 3);
-  floorWall(10, 3.4, 2, 3);
+  // Setpiece 3 (x = 3,660..5,720): 9-click Razor-Pocket Needle Sprint into CP 1 (x = 6,000)!
+  // Pockets tighten from 100 px down to 88 px (barely 2 tiles wide for the 40 px spider!)
+  spiderGauntlet(3660, 'floor', [
+    { pocketPx: 100, runPx: 108, style: 'wall4' },
+    { pocketPx: 98, runPx: 104, style: 'spikes' },
+    { pocketPx: 96, runPx: 112, style: 'saw' },
+    { pocketPx: 94, runPx: 104, style: 'wall4' },
+    { pocketPx: 92, runPx: 104, style: 'spikes' },
+    { pocketPx: 92, runPx: 110, style: 'wall3' },
+    { pocketPx: 90, runPx: 106, style: 'saw' },
+    { pocketPx: 88, runPx: 104, style: 'wall4' },
+    { pocketPx: 88, runPx: 104, style: 'spikes' },
+  ]);
 
-  // Mid-Air Spider Deck #2 (Bars 11.8–13.4): upper + lower staggered spider platforms
-  b.raw('block', pxAt(11, 3.2), 4 * TILE, 4 * TILE, TILE);
-  floorSpikes(11, 3.6, 4);
-  ceilWall(12, 3.6, 2, 3);
-  b.raw('block', pxAt(13, 2.8), 6 * TILE, 4 * TILE, TILE);
-  ceilSpikes(13, 3.2, 4);
+  // Clean safe landing corridor across CP 1 (x = 6,000 / Bar 8.0) on BOTH floor and ceiling!
 
-  // Final Spider sprint into Phase Rift Portal at Bar 16.0 (0:30)!
-  floorSpikes(14, 2.8, 3);
-  ceilSpikes(15, 1.4, 3);
+  // --- ZONE 2: WEB LATTICE (0:15 – 0:30, x = 6,000..12,000) ---
+  // Tight 66 px CEILING + FLOOR opening squeeze right after CP 1 -> straight into 10-click barrage!
+  // Setpiece 4 (x = 6,240..8,260): 10-click Hyper-Tight Wall-Slam Barrage (96 -> 84 px pockets!)
+  spiderGauntlet(6240, 'floor', [
+    { pocketPx: 96, runPx: 104, style: 'wall3' },
+    { pocketPx: 94, runPx: 100, style: 'spikes' },
+    { pocketPx: 92, runPx: 108, style: 'saw' },
+    { pocketPx: 90, runPx: 100, style: 'wall4' },
+    { pocketPx: 88, runPx: 100, style: 'spikes' },
+    { pocketPx: 88, runPx: 108, style: 'wall4' },
+    { pocketPx: 86, runPx: 100, style: 'saw' },
+    { pocketPx: 86, runPx: 98, style: 'wall3' },
+    { pocketPx: 84, runPx: 104, style: 'spikes' },
+    { pocketPx: 84, runPx: 100, style: 'wall4' },
+  ]);
+  // Ends on FLOOR at x = 8,150! Squeeze through a 66 px ultra-tight floor tunnel!
+  spiderSqueeze(8180, 4, 'floor', 66);           // x = 8180..8356 — barely fits the 40 px spider!
+
+  // Setpiece 5 (x = 8,420..9,740): Demon Triple-Tier Micro-Deck Staircase!
+  fillCeilHazard(8400, 8752, 'spikes');
+  microLedge(8460, 5, 4, 'bottom');              // Deck 1: x = 8460..8636 (y = 220, barely clears wall3 spikes at 176!)
+  fillFloorHazard(8500, 8700, 'wall3');          // monolith directly under Deck 1 — razor tight!
+  // Snap DOWN into razor floor pocket [8700..8844], then snap UP to ceiling [8752..8844] (92 px pocket)!
+  fillFloorHazard(8844, 9440, 'spikes');
+  // Snap DOWN inside tiny 96 px window [9040..9136] onto Deck 2 (safe TOP, spiked UNDERSIDE)!
+  microLedge(9040, 3, 5, 'top');                 // Deck 2: x = 9040..9260, safe top y = 176
+  fillCeilHazard(9140, 9620, 'spikes');
+  // From Deck 2 safe TOP -> snap UP onto Deck 3 (x = 9200..9464, y = 6, safe UNDERSIDE, spiked TOP)!
+  microLedge(9200, 6, 6, 'bottom');              // Deck 3: x = 9200..9464, underside y = 224
+  // Drop off Deck 3 -> snap DOWN onto clean floor [9460..9720] into tight 66 px FLOOR SQUEEZE!
+  spiderSqueeze(9580, 3, 'floor', 66);           // x = 9580..9712
+
+  // Setpiece 6 (x = 9,780..11,680): 10-click Extreme Demon-Speed Finale (86 -> 80 px razor pockets!)
+  // Barely 2 tiles wide — relentless double-time clicks racing into CP 2 & PHASE RIFT (x = 12,000)!
+  spiderGauntlet(9780, 'floor', [
+    { pocketPx: 86, runPx: 98, style: 'wall4' },
+    { pocketPx: 86, runPx: 96, style: 'spikes' },
+    { pocketPx: 84, runPx: 102, style: 'saw' },
+    { pocketPx: 84, runPx: 96, style: 'wall4' },
+    { pocketPx: 82, runPx: 94, style: 'spikes' },
+    { pocketPx: 82, runPx: 100, style: 'wall4' },
+    { pocketPx: 82, runPx: 96, style: 'saw' },
+    { pocketPx: 80, runPx: 94, style: 'wall3' },
+    { pocketPx: 80, runPx: 98, style: 'spikes' },
+    { pocketPx: 80, runPx: 96, style: 'wall4' },
+  ]);
+  // Final 66 px squeeze right before the Phase Rift Portal!
+  spiderSqueeze(11680, 3, 'floor', 66);          // x = 11680..11812 -> open runway into CP 2 (12,000)!
 
   // =========================================================================
   // ACT II: LEVEL 4 PHASE RIFT — TAP-TO-FLIP GRAVITY (0:30 – 1:00 | Bars 16–32)
