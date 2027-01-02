@@ -123,6 +123,7 @@ export class PulseVectorGame {
   private boostSurgeTimer = 0;
   private lastHitReason: 'obstacle' | 'fuel' | 'blackhole' = 'obstacle';
   private impactDuration = IMPACT_PAUSE_SECONDS;
+  private spiderBeams: Array<{ x: number; y1: number; y2: number; life: number; maxLife: number; color: string }> = [];
   private extraLifeAwarded = false;
   private cameraTiltRad = 0;
   private introTimer = 0;
@@ -394,6 +395,12 @@ export class PulseVectorGame {
     return this.level.mode ?? 'runner';
   }
 
+  private getFlightControlModeAtX(x: number): 'hold-thrust' | 'gravity-flip' {
+    const seg = this.getActiveModeSegmentAtX(x);
+    if (seg?.flightControlMode) return seg.flightControlMode;
+    return this.getFlightConfig().controlMode ?? 'hold-thrust';
+  }
+
   private getFlightConfig(): FlightPhysicsConfig {
     return this.level.flightConfig ?? DEFAULT_FLIGHT_CONFIG;
   }
@@ -483,6 +490,14 @@ export class PulseVectorGame {
         }
       }
     }
+    const portals = this.level.warpPortals;
+    if (portals) {
+      for (const wp of portals) {
+        if (wp.exitGravityDirection !== undefined && x >= wp.entryX) {
+          dir = wp.exitGravityDirection;
+        }
+      }
+    }
     return dir;
   }
 
@@ -494,7 +509,10 @@ export class PulseVectorGame {
     if (checkpointIndex >= 0) {
       const cp = this.level.checkpoints[checkpointIndex];
       if (cp) {
-        if (this.level.gravityBoundaries?.length) {
+        if (
+          this.level.gravityBoundaries?.length ||
+          this.level.warpPortals?.some((wp) => wp.exitGravityDirection !== undefined)
+        ) {
           return this.getExpectedGravityAtX(cp.x);
         }
         if (cp.spawnGravityDirection !== undefined) return cp.spawnGravityDirection;
@@ -510,8 +528,11 @@ export class PulseVectorGame {
   ): PlayerState {
     const spawnY = spawnYOverride ?? this.getSpawnY();
     const gravityDirection = spawnGravityOverride ?? this.getSpawnGravityDirection();
-    const isFlipMode = this.level.flightConfig?.controlMode === 'gravity-flip';
-    const usesSpinOrientation = isFlipMode || Boolean(this.level.gravityBoundaries?.length);
+    const isFlipMode = this.getFlightControlModeAtX(spawnX) === 'gravity-flip';
+    const usesSpinOrientation =
+      isFlipMode ||
+      Boolean(this.level.gravityBoundaries?.length) ||
+      Boolean(this.level.warpPortals?.some((wp) => wp.exitGravityDirection !== undefined));
     const initialSpin = usesSpinOrientation && gravityDirection === -1 ? Math.PI : 0;
     return {
       x: spawnX,
@@ -988,6 +1009,7 @@ export class PulseVectorGame {
     this.boostSurgeTimer = 0;
     this.lastHitReason = 'obstacle';
     this.impactDuration = IMPACT_PAUSE_SECONDS;
+    this.spiderBeams = [];
     this.extraLifeAwarded = false;
     this.cameraTiltRad = 0;
     this.introTimer = 0;
@@ -1860,6 +1882,12 @@ export class PulseVectorGame {
     if (this.boostSurgeTimer > 0) {
       this.boostSurgeTimer = Math.max(0, this.boostSurgeTimer - dt);
     }
+    if (this.spiderBeams.length > 0) {
+      for (let i = this.spiderBeams.length - 1; i >= 0; i--) {
+        this.spiderBeams[i].life -= dt;
+        if (this.spiderBeams[i].life <= 0) this.spiderBeams.splice(i, 1);
+      }
+    }
 
     // Idle cyber animation behind welcome / victory screens
     if (this.screen === 'welcome' || this.screen === 'victory') {
@@ -1902,6 +1930,10 @@ export class PulseVectorGame {
 
     // Active Gameplay ('playing') — supports multi-paradigm levels via modeSegments
     const activeMode = this.getActiveModeAtX(this.player.x);
+    if (activeMode === 'spider') {
+      this.stepSpiderGameplay(dt);
+      return;
+    }
     if (activeMode === 'flight') {
       this.stepFlightGameplay(dt);
       return;
@@ -2183,6 +2215,182 @@ export class PulseVectorGame {
   }
 
   /**
+   * Cyber Spider gameplay loop (Level 13 Act I):
+   * Every fresh click / Space / tap instantly teleports the spider vertically straight to the
+   * opposite wall (floor <-> ceiling rail, or onto the top/underside of any solid platform in
+   * the vertical raycast path), flipping gravity & firing a neon vertical teleport beam!
+   */
+  private stepSpiderGameplay(dt: number): void {
+    const p = this.player;
+    const prevX = p.x;
+    const prevY = p.y;
+    const ceilingY = this.level.invertedCeilingPx ?? this.getFlightConfig().ceilingHeightPx;
+    const maxY = ceilingY - p.size;
+
+    if (p.grounded) {
+      p.coyoteTimer = 0.085;
+    } else {
+      p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+    }
+    if (p.squash > 0) p.squash = Math.max(0, p.squash - dt * 6);
+    if (p.respawnFlash > 0) p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
+    if (p.flipFlash > 0) p.flipFlash = Math.max(0, p.flipFlash - dt * 4.5);
+
+    // 1. Instant vertical teleport to opposite wall on click / Space / tap!
+    if (this.jumpJustPressed && p.coyoteTimer > 0) {
+      const newGDir: 1 | -1 = p.gravityDirection === 1 ? -1 : 1;
+      const oldCenterY = p.y + p.size * 0.5;
+      const pL = p.x + 5;
+      const pR = p.x + p.size - 5;
+      let destY = newGDir === -1 ? maxY : 0;
+
+      // Vertical raycast across solid blocks directly above/below the spider
+      for (const obs of this.level.obstacles) {
+        if (obs.type !== 'block' || obs.flightMotion) continue;
+        if (obs.x + obs.w <= pL || obs.x >= pR) continue;
+        if (newGDir === -1) {
+          // Teleporting UP: land cleanly on the lowest block underside above us
+          if (obs.y >= p.y + p.size - 4) {
+            destY = Math.min(destY, obs.y - p.size);
+          }
+        } else {
+          // Teleporting DOWN: land cleanly on the highest block top below us
+          const bTop = obs.y + obs.h;
+          if (bTop <= p.y + 4) {
+            destY = Math.max(destY, bTop);
+          }
+        }
+      }
+
+      p.gravityDirection = newGDir;
+      p.y = Math.max(0, Math.min(maxY, destY));
+      p.vy = 0;
+      p.grounded = true;
+      p.coyoteTimer = 0;
+      p.squash = 0.7;
+      p.flipFlash = 1;
+      p.rotation = newGDir === -1 ? Math.PI : 0;
+
+      const beamCol = newGDir === -1 ? '#ff2d78' : '#00f5d4';
+      const beamX = p.x + p.size * 0.5;
+      this.spiderBeams.push({
+        x: beamX,
+        y1: oldCenterY,
+        y2: p.y + p.size * 0.5,
+        life: 0.28,
+        maxLife: 0.28,
+        color: beamCol,
+      });
+      this.audio.playSpiderTeleport(newGDir);
+      this.particles.emitShockwave(beamX, oldCenterY, beamCol, 34);
+      this.particles.emitShockwave(beamX, p.y + p.size * 0.5, beamCol, 42);
+    }
+
+    // 2. Integrate horizontal motion & gravity when walking off a mid-air spider deck
+    p.x += this.level.speed * dt;
+    p.vy -= p.gravityDirection * GRAVITY * dt;
+    p.y += p.vy * dt;
+
+    // 2b. Spider -> Flight mode transition (e.g. Level 13 Act I -> Act II Phase Rift)
+    let enteredFlightThisStep = false;
+    if (this.getActiveModeAtX(prevX) === 'spider' && this.getActiveModeAtX(p.x) === 'flight') {
+      enteredFlightThisStep = true;
+      p.y = Math.max(120, Math.min(maxY - 100, p.y));
+      p.vy = 80;
+      p.grounded = false;
+      p.gravityDirection = 1;
+      p.rotation = 0;
+      p.flipSpinAngle = 0;
+      p.flipSpinStart = 0;
+      p.flipSpinTarget = 0;
+      p.flipSpinElapsed = GRAVITY_FLIP_SPIN_SECONDS;
+      p.flipFlash = 1;
+      this.audio.playGravityFlip(1);
+      this.particles.emitPolarityFlip(p.x + p.size * 0.5, p.y + p.size * 0.5, 1);
+      const nextCtrl = this.getFlightControlModeAtX(p.x);
+      this.showToast(
+        nextCtrl === 'gravity-flip' ? 'PHASE RIFT ENGAGED' : 'FLIGHT MODE ENGAGED',
+        nextCtrl === 'gravity-flip' ? 'Tap Space / Click to flip gravity!' : 'Hold Space to fire thruster',
+        'checkpoint',
+        2.1,
+      );
+    }
+
+    // 3. Floor & ceiling rail clamping
+    p.grounded = false;
+    if (p.gravityDirection === -1) {
+      if (p.y >= maxY) {
+        p.y = maxY;
+        if (p.vy > 0) p.vy = 0;
+        p.grounded = true;
+      } else if (p.y <= 0) {
+        p.y = 0;
+        if (p.vy < 0) p.vy = 0;
+      }
+    } else {
+      if (p.y <= 0) {
+        p.y = 0;
+        if (p.vy < 0) p.vy = 0;
+        p.grounded = true;
+      } else if (p.y >= maxY) {
+        p.y = maxY;
+        if (p.vy > 0) p.vy = 0;
+      }
+    }
+
+    // 4. Resolve obstacles (spikes, ceiling spikes, solid platforms)
+    const hit = this.resolveObstacles(prevY);
+    if (hit) {
+      this.jumpJustPressed = false;
+      return;
+    }
+
+    // 5. Trail sparks & orientation
+    p.rotation = p.gravityDirection === -1 ? Math.PI : 0;
+    this.trailTimer += dt;
+    if (this.trailTimer >= 0.022) {
+      this.trailTimer = 0;
+      p.trail.push({ x: p.x, y: p.y, alpha: 1 });
+      if (p.trail.length > 12) p.trail.shift();
+      if (p.grounded) {
+        const zone = this.getCurrentZone(p.x);
+        this.particles.emitTrailSpark(p.x + 6, p.gravityDirection === 1 ? p.y + 2 : p.y + p.size - 2, zone.accent);
+      }
+    }
+
+    // 6. Camera follow (fixed framing so floor & ceiling rails stay crisp)
+    this.cameraX = p.x - this.getPlayerLeadOffset();
+    this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 8);
+
+    // 7. Checkpoints check
+    const hasDebugCp = this.getDebugCheckpointIndex() >= 0;
+    for (const cp of this.level.checkpoints) {
+      if (!cp.activated && !cp.isDebug && p.x >= cp.x && p.x <= cp.x + 120) {
+        cp.activated = true;
+        cp.savedFuel = this.hasFuelSystem() ? this.fuel : undefined;
+        if (!hasDebugCp) {
+          this.activeCheckpointIndex = cp.index;
+        }
+        this.recordBestProgress();
+        this.audio.playCheckpoint();
+        this.particles.emitCheckpointBurst(cp.x, 0);
+        if (!enteredFlightThisStep) {
+          this.showToast(`CHECKPOINT ${cp.index + 1} REACHED`, `Entering ${cp.zoneName}`, 'checkpoint', 2.0);
+        }
+      }
+    }
+
+    this.audio.updateVisualPulse(dt, p.x / this.level.speed, true);
+    this.updateHud();
+
+    if (p.x >= this.level.lengthPx) {
+      this.completeLevel();
+    }
+
+    this.jumpJustPressed = false;
+  }
+
+  /**
    * Cyber flight loop (reusable across levels via level.flightConfig).
    * - 'hold-thrust' (Levels 2–3): holding Space fires the booster jet against gravity.
    * - 'gravity-flip' (Level 4): each press of Space inverts gravity polarity (down <-> up).
@@ -2194,9 +2402,10 @@ export class PulseVectorGame {
     const prevY = p.y;
     const cfg = this.getFlightConfig();
     const ceilingTopY = cfg.ceilingHeightPx - p.size;
-    const isFlipMode = cfg.controlMode === 'gravity-flip';
+    const isFlipMode = this.getFlightControlModeAtX(p.x) === 'gravity-flip';
     const hasGravityBoundaries = Boolean(this.level.gravityBoundaries?.length);
-    const usesSpinOrientation = isFlipMode || hasGravityBoundaries;
+    const hasInversionPortals = Boolean(this.level.warpPortals?.some((wp) => wp.exitGravityDirection !== undefined));
+    const usesSpinOrientation = isFlipMode || hasGravityBoundaries || hasInversionPortals;
 
     if (p.respawnFlash > 0) {
       p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
@@ -2239,7 +2448,8 @@ export class PulseVectorGame {
       p.vy = Math.max(cfg.maxVyDown, Math.min(cfg.maxVyUp, p.vy));
       this.audio.setThrusterActive(false);
     } else {
-      const gDir: 1 | -1 = hasGravityBoundaries ? p.gravityDirection : (cfg.gravityDirection ?? 1);
+      const gDir: 1 | -1 =
+        hasGravityBoundaries || hasInversionPortals ? p.gravityDirection : (cfg.gravityDirection ?? 1);
       p.gravityDirection = gDir;
       if (empBlocked && this.jumpJustPressed) {
         this.audio.playEmpBuzz();
@@ -2260,6 +2470,74 @@ export class PulseVectorGame {
     // 2. Integrate horizontal & vertical flight position
     p.x += this.level.speed * dt;
     p.y += p.vy * dt;
+
+    // 2a. Flight sub-mode switch (e.g. Level 13 Act II tap-to-flip -> Act III hold-to-thrust Flappy Bird!)
+    if (this.getFlightControlModeAtX(prevX) !== this.getFlightControlModeAtX(p.x)) {
+      const nextCtrl = this.getFlightControlModeAtX(p.x);
+      p.gravityDirection = 1;
+      p.vy *= 0.3;
+      p.flipSpinAngle = 0;
+      p.flipSpinStart = 0;
+      p.flipSpinTarget = 0;
+      p.flipSpinElapsed = GRAVITY_FLIP_SPIN_SECONDS;
+      p.flipFlash = 1;
+      this.audio.playGravityFlip(1);
+      this.particles.emitPolarityFlip(p.x + p.size * 0.5, p.y + p.size * 0.5, 1);
+      this.showToast(
+        nextCtrl === 'hold-thrust' ? 'FLAPPY WARP · HOLD SPACE' : 'PHASE RIFT · TAP TO FLIP',
+        nextCtrl === 'hold-thrust' ? 'Teleport portals invert gravity!' : 'Tap Space / Click to flip gravity!',
+        'checkpoint',
+        2.1,
+      );
+    }
+
+    // 2a-ii. Paired Flight Teleport Portals (with optional gravity inversion right at the teleport point!)
+    if (this.level.warpPortals && this.level.warpPortals.length > 0) {
+      for (const wp of this.level.warpPortals) {
+        if (wp.triggered) continue;
+        if (
+          this.aabbOverlap(
+            p.x,
+            p.y,
+            p.x + p.size,
+            p.y + p.size,
+            wp.entryX - 28,
+            wp.entryY - 12,
+            wp.entryX + 28,
+            wp.entryY + wp.entryH + 12,
+          )
+        ) {
+          wp.triggered = true;
+          const col = wp.color ?? '#00f0ff';
+          this.particles.emitShockwave(wp.entryX, wp.entryY + wp.entryH * 0.5, col, 52);
+          p.x = wp.exitX + 14;
+          p.y = Math.max(24, Math.min(ceilingTopY - 24, wp.exitY));
+          p.vy = wp.exitVy !== undefined ? wp.exitVy : p.vy * 0.2;
+          p.trail = [];
+          this.audio.playTeleportPortal();
+          this.particles.emitShockwave(p.x + p.size * 0.5, p.y + p.size * 0.5, col, 56);
+          if (wp.exitGravityDirection !== undefined) {
+            p.gravityDirection = wp.exitGravityDirection;
+            p.flipFlash = 1;
+            p.flipSpinStart = p.flipSpinAngle;
+            const approxTarget = p.flipSpinAngle + GRAVITY_FLIP_SPIN_RAD;
+            const parityOffset = p.gravityDirection === -1 ? Math.PI : 0;
+            const fullTurns = Math.round((approxTarget - parityOffset) / (Math.PI * 2));
+            p.flipSpinTarget = parityOffset + fullTurns * Math.PI * 2;
+            p.flipSpinElapsed = 0;
+            this.audio.playGravityFlip(p.gravityDirection);
+            this.particles.emitPolarityFlip(p.x + p.size * 0.5, p.y + p.size * 0.5, p.gravityDirection);
+            this.showToast(
+              p.gravityDirection === -1 ? 'WARP INVERTED!' : 'WARP NORMALIZED!',
+              p.gravityDirection === -1 ? 'Gravity pulls UP — hold Space to push down' : 'Normal gravity restored',
+              'info',
+              1.4,
+            );
+          }
+          break;
+        }
+      }
+    }
 
     // 2b. Timed gravity-flip boundary midpoints (flips gravity immediately halfway through each 2s boundary)
     let boundaryFlippedTo: (1 | -1) | null = null;
@@ -3310,6 +3588,7 @@ export class PulseVectorGame {
         this.screen === 'respawning' && this.rewindPhase === 'impact' && this.lastHitReason === 'blackhole'
           ? Math.max(0, Math.min(1, 1 - this.respawnTimer / Math.max(0.01, this.impactDuration)))
           : 0,
+      spiderBeams: this.spiderBeams,
     });
   }
 

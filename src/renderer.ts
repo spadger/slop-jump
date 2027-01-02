@@ -49,6 +49,8 @@ export interface RenderFrameInput {
   boostSurge?: number;
   /** 0..1 progress while the player is being pulled into and spaghettified by the black hole (0 when inactive) */
   blackHoleSwallowProgress?: number;
+  /** Active vertical teleport laser beams fired by Cyber Spider mode (Level 13) */
+  spiderBeams?: Array<{ x: number; y1: number; y2: number; life: number; maxLife: number; color: string }>;
 }
 
 export class GameRenderer {
@@ -139,6 +141,7 @@ export class GameRenderer {
     const isEventHorizon = worldTheme === 'event-horizon';
     const isRiftVelocity = worldTheme === 'rift-velocity';
     const isGravitySlam = worldTheme === 'gravity-slam';
+    const isArachnidPhase = worldTheme === 'arachnid-phase';
     const introProgress = frame.introProgress ?? -1;
     const isIntro = introProgress >= 0 && introProgress < 1;
     const activeModeSeg = (() => {
@@ -150,14 +153,19 @@ export class GameRenderer {
       }
       return active;
     })();
+    const isSpider = activeModeSeg ? activeModeSeg.mode === 'spider' : frame.level.mode === 'spider';
     const isFlight = activeModeSeg ? activeModeSeg.mode === 'flight' : frame.level.mode === 'flight';
     const firstFlightSeg = frame.level.modeSegments?.find((s) => s.mode === 'flight') ?? null;
+    const hasSpiderCorridor = isSpider || Boolean(frame.level.modeSegments?.some((s) => s.mode === 'spider'));
     const hasFlightCorridor = isFlight || Boolean(firstFlightSeg);
-    const isFlipMode = Boolean(isFlight && frame.level.flightConfig?.controlMode === 'gravity-flip');
-    const usesSpinOrientation = isFlipMode || Boolean(frame.level.gravityBoundaries?.length);
-    const gravityDirection: 1 | -1 = isFlight
-      ? frame.player.gravityDirection
-      : (frame.level.flightConfig?.gravityDirection ?? 1);
+    const activeFlightCtrl = activeModeSeg?.flightControlMode ?? frame.level.flightConfig?.controlMode;
+    const isFlipMode = Boolean(isFlight && activeFlightCtrl === 'gravity-flip');
+    const usesSpinOrientation =
+      isFlipMode ||
+      Boolean(frame.level.gravityBoundaries?.length) ||
+      Boolean(frame.level.warpPortals?.some((wp) => wp.exitGravityDirection !== undefined));
+    const gravityDirection: 1 | -1 =
+      isFlight || isSpider ? frame.player.gravityDirection : (frame.level.flightConfig?.gravityDirection ?? 1);
     const cameraTiltRad = frame.cameraTiltRad ?? 0;
 
     // Pre-fill full viewport with deep sky gradient before any camera rotation so tilted corners never show blank gaps
@@ -230,7 +238,7 @@ export class GameRenderer {
       this.drawStarCoronaSky(ctx, width, height, groundY, frame);
     } else if (isEventHorizon) {
       this.drawEventHorizonSky(ctx, width, height, groundY, frame, isIntro);
-    } else if (isRiftVelocity || isGravitySlam) {
+    } else if (isRiftVelocity || isGravitySlam || isArachnidPhase) {
       this.drawDeepSpaceSky(ctx, width, height, groundY, frame);
     } else {
       this.drawSky(ctx, width, height, groundY, frame);
@@ -249,7 +257,7 @@ export class GameRenderer {
       this.drawStarCoronaSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else if (isEventHorizon) {
       this.drawEventHorizonSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
-    } else if (isRiftVelocity || isGravitySlam) {
+    } else if (isRiftVelocity || isGravitySlam || isArachnidPhase) {
       this.drawDeepSpaceAsteroids(ctx, width, groundY, frame.cameraX, frame.zone, frame.time);
     } else {
       this.drawParallaxSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
@@ -285,6 +293,22 @@ export class GameRenderer {
         worldTheme,
         lethalBounds,
         firstFlightSeg?.startX,
+      );
+    }
+    // Spider Mode ceiling rail (safe walkable upper wall from x = 0 until the Flight Portal!)
+    if (hasSpiderCorridor) {
+      const spiderCeilPx = frame.level.invertedCeilingPx ?? ceilingHeightPx ?? 440;
+      const spiderEndX = firstFlightSeg ? firstFlightSeg.startX : frame.level.lengthPx;
+      this.drawSpiderCeilingRail(
+        ctx,
+        width,
+        groundY,
+        spiderCeilPx,
+        spiderEndX,
+        frame.cameraX,
+        frame.cameraYOffset,
+        frame.zone,
+        frame.beatPulse,
       );
     }
     // Runner-mode Upside-Down Gravity Zone ceiling track (spans cleanly between invert & return portals!)
@@ -451,7 +475,12 @@ export class GameRenderer {
     }
     frame.particles.render(ctx, frame.cameraX, groundY, frame.cameraYOffset);
 
-    // 6. Player cube / thruster pod / polarity core + neon trail (or rewind ghost / ready-hold ring / black-hole spaghettification!)
+    // 5b. Blazing vertical teleport laser beams fired by Cyber Spider Mode
+    if (frame.spiderBeams && frame.spiderBeams.length > 0) {
+      this.drawSpiderBeams(ctx, frame.spiderBeams, frame.cameraX, groundY, frame.cameraYOffset);
+    }
+
+    // 6. Player cube / cyber-spider / thruster pod / polarity core + neon trail (or rewind ghost / ready-hold ring / black-hole spaghettification!)
     const bhSpaghetti =
       isRiftVelocity && frame.blackHoleLead !== undefined && frame.rewindMode === 'none' && frame.finishProgress === 0
         ? {
@@ -462,24 +491,38 @@ export class GameRenderer {
           }
         : undefined;
     if ((frame.player.alive || frame.rewindMode === 'rewinding' || bhSwallowT > 0) && !(isRiftVelocity && frame.finishProgress > 0)) {
-      this.drawPlayer(
-        ctx,
-        frame.player,
-        frame.cameraX,
-        groundY,
-        frame.cameraYOffset,
-        frame.zone,
-        frame.rewindMode,
-        frame.holdRemaining,
-        isFlight,
-        isFlipMode,
-        usesSpinOrientation,
-        worldTheme,
-        gravityDirection,
-        frame.time,
-        frame.finishProgress,
-        bhSpaghetti,
-      );
+      if (isSpider && frame.finishProgress === 0) {
+        this.drawSpiderPlayer(
+          ctx,
+          frame.player,
+          frame.cameraX,
+          groundY,
+          frame.cameraYOffset,
+          frame.zone,
+          frame.rewindMode,
+          frame.holdRemaining,
+          frame.time,
+        );
+      } else {
+        this.drawPlayer(
+          ctx,
+          frame.player,
+          frame.cameraX,
+          groundY,
+          frame.cameraYOffset,
+          frame.zone,
+          frame.rewindMode,
+          frame.holdRemaining,
+          isFlight,
+          isFlipMode,
+          usesSpinOrientation,
+          worldTheme,
+          gravityDirection,
+          frame.time,
+          frame.finishProgress,
+          bhSpaghetti,
+        );
+      }
       // Subtle EMP static crackle halo around craft while inside a no-booster dead zone
       if (frame.empActive) {
         const px = frame.player.x - frame.cameraX + frame.player.size * 0.5;
@@ -1918,6 +1961,229 @@ export class GameRenderer {
     ctx.moveTo(-16, groundY);
     ctx.lineTo(w + 16, groundY);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Renders the glowing walkable upper ceiling rail for Cyber Spider Mode (Level 13 Act I).
+   */
+  private drawSpiderCeilingRail(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    groundY: number,
+    ceilingHeightPx: number,
+    endWorldX: number,
+    cameraX: number,
+    cameraYOffset: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+  ): void {
+    const ceilY = groundY - ceilingHeightPx + cameraYOffset;
+    const sx0 = Math.max(-20, -cameraX);
+    const sx1 = Math.min(w + 20, endWorldX - cameraX);
+    if (sx1 <= sx0) return;
+
+    ctx.save();
+    const deckH = 26;
+    const deckGrad = ctx.createLinearGradient(0, ceilY - deckH, 0, ceilY);
+    deckGrad.addColorStop(0, 'rgba(6, 10, 26, 0.25)');
+    deckGrad.addColorStop(1, 'rgba(26, 8, 34, 0.92)');
+    ctx.fillStyle = deckGrad;
+    ctx.fillRect(sx0, ceilY - deckH, sx1 - sx0, deckH);
+
+    ctx.strokeStyle = '#ff2d78';
+    ctx.shadowColor = zone.accent;
+    ctx.shadowBlur = 14 + beatPulse * 8;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(sx0, ceilY);
+    ctx.lineTo(sx1, ceilY);
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(sx0, ceilY - 0.5);
+    ctx.lineTo(sx1, ceilY - 0.5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Renders blazing vertical neon teleport laser beams fired on every Cyber Spider click.
+   */
+  private drawSpiderBeams(
+    ctx: CanvasRenderingContext2D,
+    beams: NonNullable<RenderFrameInput['spiderBeams']>,
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+  ): void {
+    for (const b of beams) {
+      const alpha = Math.max(0, Math.min(1, b.life / Math.max(0.01, b.maxLife)));
+      const sx = b.x - cameraX;
+      const sy1 = groundY - (b.y1 - cameraYOffset);
+      const sy2 = groundY - (b.y2 - cameraYOffset);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Wide neon glow beam
+      ctx.strokeStyle = b.color;
+      ctx.shadowColor = b.color;
+      ctx.shadowBlur = 22;
+      ctx.lineWidth = 12 * alpha;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy1);
+      ctx.lineTo(sx, sy2);
+      ctx.stroke();
+      // Razor white core line
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.5 * alpha;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy1);
+      ctx.lineTo(sx, sy2);
+      ctx.stroke();
+      // Bright endpoint flares
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(sx, sy1, 7 * alpha, 0, Math.PI * 2);
+      ctx.arc(sx, sy2, 9 * alpha, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Renders the articulated 6-legged mechanical Cyber Spider sprite for Spider Mode (Level 13 Act I).
+   * Legs rapidly scuttle along whichever wall the spider is clinging to (floor or ceiling)!
+   */
+  private drawSpiderPlayer(
+    ctx: CanvasRenderingContext2D,
+    player: PlayerState,
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    zone: ZoneTheme,
+    rewindMode: 'none' | 'rewinding' | 'hold',
+    holdRemaining: number,
+    time: number,
+  ): void {
+    const half = player.size * 0.5;
+    const cx = player.x - cameraX + half;
+    const cy = groundY - (player.y - cameraYOffset) - half;
+    const inverted = player.gravityDirection === -1;
+    const primary = inverted ? '#ff2d78' : '#00f5d4';
+    const secondary = inverted ? '#ffbe0b' : '#c084fc';
+
+    // Compact glowing trail behind the scuttling spider
+    if (player.trail.length > 1 && rewindMode !== 'rewinding') {
+      ctx.save();
+      for (let i = 0; i < player.trail.length; i++) {
+        const pt = player.trail[i];
+        const ratio = i / player.trail.length;
+        const tx = pt.x - cameraX + half;
+        const ty = groundY - (pt.y - cameraYOffset) - half;
+        ctx.globalAlpha = ratio * 0.24;
+        ctx.fillStyle = primary;
+        ctx.beginPath();
+        ctx.arc(tx, ty, 5 + ratio * 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Shrinking ready ring while holding at checkpoint
+    if (rewindMode === 'hold' && holdRemaining > 0) {
+      ctx.save();
+      const progress = Math.max(0, Math.min(1, holdRemaining));
+      ctx.strokeStyle = '#00f5a0';
+      ctx.shadowColor = '#00f5a0';
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, half + 10 + progress * 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - progress));
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (rewindMode === 'rewinding') ctx.globalAlpha = 0.78;
+    // Flip cleanly upside-down when clinging to the ceiling or block undersides!
+    ctx.scale(1 + player.squash * 0.14, (inverted ? -1 : 1) * (1 - player.squash * 0.14));
+
+    const scuttle = time * 26;
+
+    // 1. Six articulated cyber-spider legs (3 front, 3 rear, stepping rapidly on the surface!)
+    ctx.strokeStyle = primary;
+    ctx.shadowColor = primary;
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const legSpecs = [
+      { ax: -11, kx: -21, ky: -4, fx: -23, fy: half, ph: 0 },
+      { ax: -5, kx: -12, ky: -2, fx: -12, fy: half, ph: 2.1 },
+      { ax: 2, kx: -2, ky: 0, fx: -2, fy: half, ph: 4.2 },
+      { ax: 6, kx: 11, ky: -2, fx: 10, fy: half, ph: 1.0 },
+      { ax: 11, kx: 20, ky: -5, fx: 20, fy: half, ph: 3.1 },
+      { ax: 13, kx: 24, ky: 0, fx: 25, fy: half - 2, ph: 5.2 },
+    ];
+    for (const leg of legSpecs) {
+      const lift = player.grounded ? Math.max(0, Math.sin(scuttle + leg.ph)) * 6 : 4;
+      const stride = player.grounded ? Math.cos(scuttle + leg.ph) * 4 : 0;
+      ctx.beginPath();
+      ctx.moveTo(leg.ax, 2);
+      ctx.lineTo(leg.kx + stride * 0.5, leg.ky - lift * 0.5);
+      ctx.lineTo(leg.fx + stride, leg.fy - lift);
+      ctx.stroke();
+    }
+
+    // 2. Armored obsidian octagonal arachnid carapace
+    ctx.fillStyle = '#090717';
+    ctx.strokeStyle = player.flipFlash > 0.2 ? '#ffffff' : primary;
+    ctx.lineWidth = 2.6;
+    ctx.shadowColor = primary;
+    ctx.shadowBlur = 14 + player.flipFlash * 12;
+    ctx.beginPath();
+    ctx.moveTo(-16, 4);
+    ctx.lineTo(-14, -10);
+    ctx.lineTo(0, -15);
+    ctx.lineTo(15, -9);
+    ctx.lineTo(18, 3);
+    ctx.lineTo(11, 10);
+    ctx.lineTo(-11, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 3. Glowing neon abdomen power core + dorsal stripe
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = secondary;
+    ctx.beginPath();
+    ctx.arc(-6, -3, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4. Four fierce glowing cyber-spider optic eyes & mandibles facing right!
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = zone.accent;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(8, -4, 3.2, 0, Math.PI * 2);
+    ctx.arc(13, -1, 2.2, 0, Math.PI * 2);
+    ctx.arc(5, -7, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing cyber fangs
+    ctx.strokeStyle = secondary;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(15, 4);
+    ctx.lineTo(20, 9);
+    ctx.moveTo(12, 6);
+    ctx.lineTo(16, 11);
+    ctx.stroke();
+
     ctx.restore();
   }
 
@@ -4777,7 +5043,13 @@ export class GameRenderer {
       this.drawSingleWarpRing(ctx, ex, ey, 20, portalRy, col, time, true, Boolean(wp.triggered), wp.label ?? 'WARP IN');
 
       // 3. Exit Portal Ring (emerald-tinted outward rift)
-      this.drawSingleWarpRing(ctx, rx, ry, 18, 42, col, time, false, Boolean(wp.triggered), 'EXIT');
+      const exitLabel =
+        wp.exitGravityDirection === -1
+          ? 'INVERT ▲'
+          : wp.exitGravityDirection === 1
+            ? 'NORMAL ▼'
+            : 'EXIT';
+      this.drawSingleWarpRing(ctx, rx, ry, 18, 42, col, time, false, Boolean(wp.triggered), exitLabel);
 
       ctx.restore();
     }

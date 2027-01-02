@@ -371,6 +371,33 @@ const SLAM_LEAD_4: Array<number | null> = [
   94, null, 92, 89, 85, null, 89, 92, 94, null, 89, 85, 87, null, 89, null,
 ];
 
+// ==================== LEVEL 13: ARACHNID PHASE (128 BPM E minor Cyber-Arachnid Synthwave) ====================
+// Progression A (Act I Spider & Act II Phase): Em -> C -> G -> B7
+const ARACHNID_PROG_A = [
+  { root: 40, chord: [52, 55, 59, 64] }, // Em
+  { root: 36, chord: [48, 52, 55, 60] }, // C
+  { root: 43, chord: [55, 59, 62, 67] }, // G
+  { root: 35, chord: [47, 51, 54, 59] }, // B
+];
+// Progression B (Act III Inverted Warp Flight): Am -> C -> Em -> B
+const ARACHNID_PROG_B = [
+  { root: 45, chord: [57, 60, 64, 69] }, // Am
+  { root: 36, chord: [48, 52, 55, 60] }, // C
+  { root: 40, chord: [52, 55, 59, 64] }, // Em
+  { root: 35, chord: [47, 51, 54, 59] }, // B
+];
+const ARACHNID_ARP_ORDER = [0, 3, 1, 2, 3, 0, 2, 1, 0, 3, 2, 1, 3, 2, 1, 0];
+const ARACHNID_BASS_STEPS = new Set([0, 2, 4, 7, 8, 10, 12, 15]);
+const ARACHNID_LEAD_1: Array<number | null> = [
+  76, null, 79, null, 83, null, 79, 76, null, 74, null, 76, 79, null, 76, null,
+];
+const ARACHNID_LEAD_2: Array<number | null> = [
+  83, null, 86, 83, 79, null, 83, null, 84, null, 83, 79, 78, null, 79, null,
+];
+const ARACHNID_LEAD_3: Array<number | null> = [
+  88, null, 86, 83, 86, null, 83, 79, 83, null, 86, null, 88, null, 91, null,
+];
+
 // ==================== LEVEL 10: EVENT HORIZON (128 BPM C# minor Singularity Synthwave) ====================
 // Progression A (Zones 0–2): C#m -> A -> E -> B
 const HORIZON_PROG_A = [
@@ -764,7 +791,12 @@ export class CyberAudioEngine {
     const isHorizon = this.musicTrack === 'event-horizon';
     const isRift = this.musicTrack === 'rift-velocity';
     const isSlam = this.musicTrack === 'gravity-slam';
-    const prog = isSlam
+    const isArachnid = this.musicTrack === 'arachnid-phase';
+    const prog = isArachnid
+      ? zoneIndex >= 3
+        ? ARACHNID_PROG_B
+        : ARACHNID_PROG_A
+      : isSlam
       ? zoneIndex >= 3
         ? SLAM_PROG_B
         : SLAM_PROG_A
@@ -1047,6 +1079,10 @@ export class CyberAudioEngine {
     }
     if (this.musicTrack === 'gravity-slam') {
       this.scheduleGravitySlamStep(step, time, stepDur);
+      return;
+    }
+    if (this.musicTrack === 'arachnid-phase') {
+      this.scheduleArachnidPhaseStep(step, time, stepDur);
       return;
     }
 
@@ -1894,6 +1930,63 @@ export class CyberAudioEngine {
     }
   }
 
+  private scheduleArachnidPhaseStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(4, zoneIndex);
+
+    const prog = zoneIndex >= 3 ? ARACHNID_PROG_B : ARACHNID_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Taut skittering electro kick (syncopated spider pulse in Act I -> driving 4-on-floor in Acts II–III)
+    if (stepInBar % 4 === 0 || (zoneIndex <= 1 && stepInBar === 14) || (zoneIndex >= 3 && stepInBar === 10)) {
+      this.triggerKick(time, zoneIndex >= 3 ? 0.56 : 0.48);
+    }
+
+    // 2. Crisp cyber snare on beats 2 & 4
+    if (bar >= 1 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 2 ? 0.3 : 0.23);
+    }
+
+    // 3. Staccato arachnid 16th hi-hats
+    const openHat = stepInBar % 4 === 2;
+    this.triggerHat(time, openHat ? 0.13 : 0.052, openHat ? 0.065 : 0.018);
+
+    // 4. Driving E-minor cyber bassline
+    if (ARACHNID_BASS_STEPS.has(stepInBar)) {
+      const oct = stepInBar === 2 || stepInBar === 7 || stepInBar === 15 ? 12 : 0;
+      this.triggerBass(time, midiToFreq(chordObj.root + oct), stepDur * 0.84, 1280 + zoneIndex * 250);
+    }
+
+    // 5. Skittering arachnid 16th arpeggio
+    const arpIdx = ARACHNID_ARP_ORDER[stepInBar];
+    this.triggerArp(time, midiToFreq(chordObj.chord[arpIdx] + (zoneIndex >= 2 ? 24 : 12)), stepDur * 0.78, 0.115);
+
+    // 6. Act-distinct neon lead melody (Act I Spider -> Act II Phase Rift -> Act III Flappy Warp)
+    if (bar >= 1) {
+      const pat = zoneIndex <= 1 ? ARACHNID_LEAD_1 : zoneIndex === 2 ? ARACHNID_LEAD_2 : ARACHNID_LEAD_3;
+      const leadMidi = pat[stepInBar];
+      if (leadMidi !== null) {
+        this.triggerLead(time, midiToFreq(leadMidi), stepDur * 1.8, zoneIndex >= 3 ? 0.155 : 0.13);
+      }
+    }
+
+    // 7. Atmospheric dark-violet pad swell every 2 bars
+    if (stepInBar === 0 && bar % 2 === 0) {
+      this.triggerPadChord(
+        time,
+        [chordObj.chord[0] + 12, chordObj.chord[1] + 12, chordObj.chord[2] + 12],
+        stepDur * 18,
+        0.048,
+      );
+    }
+  }
+
   private triggerKick(time: number, volume: number): void {
     if (!this.ctx || !this.musicBus) return;
     const osc = this.ctx.createOscillator();
@@ -2521,6 +2614,33 @@ export class CyberAudioEngine {
     gain.connect(sfxBus);
     osc.start(now);
     osc.stop(now + 0.21);
+  }
+
+  /** Crisp high-voltage spider wall-teleport snap SFX (Level 13 Spider Mode) */
+  playSpiderTeleport(toGravityDir: 1 | -1): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    if (toGravityDir === -1) {
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(1280, now + 0.085);
+    } else {
+      osc.frequency.setValueAtTime(1180, now);
+      osc.frequency.exponentialRampToValueAtTime(280, now + 0.085);
+    }
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    gain.connect(sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.12);
   }
 
   /**

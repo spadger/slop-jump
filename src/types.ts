@@ -1,6 +1,6 @@
 export type GameScreen = 'welcome' | 'intro' | 'playing' | 'paused' | 'respawning' | 'finishing' | 'victory';
 
-export type LevelMode = 'runner' | 'flight' | 'climb';
+export type LevelMode = 'runner' | 'flight' | 'climb' | 'spider';
 
 export type WorldTheme =
   | 'neon-circuit'
@@ -14,7 +14,8 @@ export type WorldTheme =
   | 'orb-matrix'
   | 'event-horizon'
   | 'rift-velocity'
-  | 'gravity-slam';
+  | 'gravity-slam'
+  | 'arachnid-phase';
 
 export type MusicTrackId =
   | 'neon-circuit'
@@ -28,7 +29,8 @@ export type MusicTrackId =
   | 'orb-matrix'
   | 'event-horizon'
   | 'rift-velocity'
-  | 'gravity-slam';
+  | 'gravity-slam'
+  | 'arachnid-phase';
 
 export type ObstacleType =
   | 'spike'
@@ -98,8 +100,10 @@ export type FlightObstacleMotion =
 export interface ModeSegment {
   /** World X start of this paradigm segment (px) */
   startX: number;
-  mode: 'runner' | 'flight';
-  /** Optional world X where flight lethal floor/ceiling teeth begin (grants clean launch grace after Runner->Flight) */
+  mode: 'runner' | 'flight' | 'spider';
+  /** Optional per-segment flight control override (e.g. Level 13: gravity-flip in Act II -> hold-thrust in Act III) */
+  flightControlMode?: 'hold-thrust' | 'gravity-flip';
+  /** Optional world X where flight lethal floor/ceiling teeth begin (grants clean launch grace after entering Flight) */
   lethalBoundsStartX?: number;
   /** Banner label displayed on the transition portal when entering this segment */
   portalLabel?: string;
@@ -180,6 +184,8 @@ export interface WarpPortal {
   exitY: number;
   /** Optional vertical velocity assigned on exit (px/s) */
   exitVy?: number;
+  /** Optional gravity polarity enforced on exit (1 = normal, -1 = inverted — used by Level 13 Flappy teleport inversions) */
+  exitGravityDirection?: 1 | -1;
   /** Accent colour shared by the linked entry & exit rings */
   color?: string;
   /** Optional short label rendered above the entry portal */
