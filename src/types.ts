@@ -13,7 +13,8 @@ export type WorldTheme =
   | 'stellar-pull'
   | 'orb-matrix'
   | 'event-horizon'
-  | 'rift-velocity';
+  | 'rift-velocity'
+  | 'gravity-slam';
 
 export type MusicTrackId =
   | 'neon-circuit'
@@ -26,18 +27,21 @@ export type MusicTrackId =
   | 'stellar-pull'
   | 'orb-matrix'
   | 'event-horizon'
-  | 'rift-velocity';
+  | 'rift-velocity'
+  | 'gravity-slam';
 
 export type ObstacleType =
   | 'spike'
   | 'block'
   | 'pad'
   | 'orb'
+  | 'slam_orb'
   | 'speed_fast'
   | 'speed_slow'
   | 'speed_normal'
   | 'saw'
   | 'ceiling_spike'
+  | 'left_spike'
   | 'stalagmite'
   | 'stalactite';
 

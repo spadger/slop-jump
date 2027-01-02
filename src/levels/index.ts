@@ -10,6 +10,7 @@ import { LEVEL_8 } from './level8';
 import { LEVEL_9 } from './level9';
 import { LEVEL_10 } from './level10';
 import { LEVEL_11 } from './level11';
+import { LEVEL_12 } from './level12';
 
 /**
  * Multi-level registry.
@@ -28,6 +29,7 @@ export const LEVELS: LevelDefinition[] = [
   LEVEL_9,
   LEVEL_10,
   LEVEL_11,
+  LEVEL_12,
 ];
 
 export function getLevelById(id: string): LevelDefinition {

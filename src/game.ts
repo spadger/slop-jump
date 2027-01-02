@@ -35,6 +35,7 @@ const GRAVITY = 2850;
 const JUMP_VY = 820;
 const PAD_VY = 1080;
 const ORB_VY = 840;
+const SLAM_ORB_VY = -1520;
 const PLAYER_SIZE = 40;
 const COYOTE_TIME = 0.065;
 const JUMP_BUFFER_TIME = 0.095;
@@ -158,6 +159,7 @@ export class PulseVectorGame {
   private jumpHeld = false;
   private jumpJustPressed = false;
   private orbConsumedOnPress = false;
+  private slamHoldSuppress = false;
   private steerLeftHeld = false;
   private steerRightHeld = false;
 
@@ -1925,14 +1927,18 @@ export class PulseVectorGame {
       p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
     }
 
-    // 2. Jump trigger (auto-jump when held, or buffered tap)
-    const wantsJump = this.jumpHeld || p.jumpBufferTimer > 0;
+    // 2. Jump trigger (auto-jump when held, or buffered tap; suppressed while still holding a Black Slam Orb press!)
+    if (!this.jumpHeld) {
+      this.slamHoldSuppress = false;
+    }
+    const wantsJump = (this.jumpHeld && !this.slamHoldSuppress) || this.jumpJustPressed || p.jumpBufferTimer > 0;
     if (wantsJump && p.coyoteTimer > 0) {
       p.vy = JUMP_VY;
       p.grounded = false;
       p.coyoteTimer = 0;
       p.jumpBufferTimer = 0;
       p.squash = 0;
+      this.slamHoldSuppress = false;
       this.orbConsumedOnPress = true; // don't also consume an overlapping orb on the same jump press
       this.audio.playJump();
       const zone = this.getCurrentZone(p.x);
@@ -2721,6 +2727,32 @@ export class PulseVectorGame {
           }
           this.updateFuelHud();
         }
+      } else if (obs.type === 'slam_orb') {
+        // Black Slam Orb (Level 12): tapping in mid-air rockets the player straight downward to dive under side-spiked walls!
+        const cx = obs.x + obs.w * 0.5;
+        const cy = obs.y + obs.h * 0.5;
+        const pcx = p.x + p.size * 0.5;
+        const pcy = p.y + p.size * 0.5;
+        const distSq = (cx - pcx) ** 2 + (cy - pcy) ** 2;
+        const hitRadius = obs.w * 0.5 + p.size * 0.5 + 14;
+
+        if (!obs.triggered && distSq <= hitRadius * hitRadius) {
+          const canTrigger =
+            this.jumpJustPressed ||
+            ((this.jumpHeld || p.jumpBufferTimer > 0) && !this.orbConsumedOnPress);
+          if (canTrigger) {
+            obs.triggered = true;
+            this.orbConsumedOnPress = true;
+            this.slamHoldSuppress = true;
+            p.vy = SLAM_ORB_VY;
+            p.grounded = false;
+            p.coyoteTimer = 0;
+            p.jumpBufferTimer = 0;
+            this.audio.playSlamOrb();
+            this.particles.emitShockwave(cx, cy, '#ffffff', 50);
+            this.particles.emitShockwave(cx, cy, '#ff2d78', 36);
+          }
+        }
       } else if (obs.type === 'orb') {
         // Generous circular overlap for mid-air jump orb
         const cx = obs.x + obs.w * 0.5;
@@ -2765,6 +2797,16 @@ export class PulseVectorGame {
             this.handleObstacleHit();
             return true;
           }
+        }
+      } else if (obs.type === 'left_spike') {
+        // Horizontal left-pointing spikes mounted on the side face of overhanging walls (Level 12)
+        const hLeft = obs.x + 11; // generous tip forgiveness on the left point
+        const hRight = obs.x + obs.w;
+        const hBottom = obs.y + 8;
+        const hTop = obs.y + obs.h - 8;
+        if (this.aabbOverlap(pLeft + 4, pBottom + 2, pRight - 4, pTop - 2, hLeft, hBottom, hRight, hTop)) {
+          this.handleObstacleHit();
+          return true;
         }
       } else if (obs.type === 'spike' || obs.type === 'ceiling_spike') {
         // Forgiving inset hitbox inside the visual spike triangle

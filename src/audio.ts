@@ -341,6 +341,36 @@ const RIFT_LEAD_4: Array<number | null> = [
   92, null, 90, 87, 83, null, 87, null, 90, null, 87, 83, 85, null, 87, null,
 ];
 
+// ==================== LEVEL 12: GRAVITY SLAM (128 BPM Bb minor Cyber-Drop Electro) ====================
+// Progression A (Zones 0–2): Bbm -> Gb -> Db -> Ab
+const SLAM_PROG_A = [
+  { root: 46, chord: [58, 61, 65, 70] }, // Bbm
+  { root: 42, chord: [54, 58, 61, 66] }, // Gb
+  { root: 37, chord: [49, 53, 56, 61] }, // Db
+  { root: 44, chord: [56, 60, 63, 68] }, // Ab
+];
+// Progression B (Zones 3–4): Ebm -> Gb -> Bbm -> F
+const SLAM_PROG_B = [
+  { root: 39, chord: [51, 54, 58, 63] }, // Ebm
+  { root: 42, chord: [54, 58, 61, 66] }, // Gb
+  { root: 46, chord: [58, 61, 65, 70] }, // Bbm
+  { root: 41, chord: [53, 57, 60, 65] }, // F
+];
+const SLAM_ARP_ORDER = [3, 2, 1, 0, 2, 1, 3, 0, 3, 1, 2, 0, 1, 2, 3, 1];
+const SLAM_BASS_STEPS = new Set([0, 3, 4, 6, 8, 11, 12, 15]);
+const SLAM_LEAD_1: Array<number | null> = [
+  82, null, 85, null, 89, null, 85, null, 82, 80, null, 77, 80, null, 82, null,
+];
+const SLAM_LEAD_2: Array<number | null> = [
+  89, null, 87, 85, 82, null, 85, null, 87, null, 85, 82, 80, null, 77, null,
+];
+const SLAM_LEAD_3: Array<number | null> = [
+  82, 85, null, 89, null, 92, 89, null, 85, null, 82, 85, 87, null, 85, null,
+];
+const SLAM_LEAD_4: Array<number | null> = [
+  94, null, 92, 89, 85, null, 89, 92, 94, null, 89, 85, 87, null, 89, null,
+];
+
 // ==================== LEVEL 10: EVENT HORIZON (128 BPM C# minor Singularity Synthwave) ====================
 // Progression A (Zones 0–2): C#m -> A -> E -> B
 const HORIZON_PROG_A = [
@@ -733,7 +763,12 @@ export class CyberAudioEngine {
     const isOrbMatrix = this.musicTrack === 'orb-matrix';
     const isHorizon = this.musicTrack === 'event-horizon';
     const isRift = this.musicTrack === 'rift-velocity';
-    const prog = isRift
+    const isSlam = this.musicTrack === 'gravity-slam';
+    const prog = isSlam
+      ? zoneIndex >= 3
+        ? SLAM_PROG_B
+        : SLAM_PROG_A
+      : isRift
       ? zoneIndex >= 3
         ? RIFT_PROG_B
         : RIFT_PROG_A
@@ -1008,6 +1043,10 @@ export class CyberAudioEngine {
     }
     if (this.musicTrack === 'rift-velocity') {
       this.scheduleRiftVelocityStep(step, time, stepDur);
+      return;
+    }
+    if (this.musicTrack === 'gravity-slam') {
+      this.scheduleGravitySlamStep(step, time, stepDur);
       return;
     }
 
@@ -1791,6 +1830,70 @@ export class CyberAudioEngine {
     }
   }
 
+  private scheduleGravitySlamStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(4, zoneIndex);
+
+    const prog = zoneIndex >= 3 ? SLAM_PROG_B : SLAM_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Heavy drop-electro kick with punchy off-beat slam accents
+    if (stepInBar % 4 === 0 || (zoneIndex >= 1 && stepInBar === 14) || (zoneIndex >= 3 && stepInBar === 6 && bar % 2 === 1)) {
+      this.triggerKick(time, zoneIndex >= 3 ? 0.58 : 0.5);
+    }
+
+    // 2. Crisp snare on 2 & 4
+    if (bar >= 1 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 3 ? 0.31 : 0.25);
+    }
+
+    // 3. Sharp driving 16th hats
+    const openHat = stepInBar === 2 || stepInBar === 10;
+    this.triggerHat(time, openHat ? 0.13 : 0.048, openHat ? 0.075 : 0.022);
+
+    // 4. Syncopated sub-drop cyber bassline
+    if (SLAM_BASS_STEPS.has(stepInBar)) {
+      const oct = stepInBar === 3 || stepInBar === 11 || stepInBar === 15 ? 12 : 0;
+      this.triggerBass(time, midiToFreq(chordObj.root + oct), stepDur * 0.85, 1180 + zoneIndex * 260);
+    }
+
+    // 5. Descending gravity-cascade 16th arpeggio
+    const arpIdx = SLAM_ARP_ORDER[stepInBar];
+    this.triggerArp(time, midiToFreq(chordObj.chord[arpIdx] + (zoneIndex >= 2 ? 24 : 12)), stepDur * 0.8, 0.11);
+
+    // 6. Cutting neon lead synth
+    if (bar >= 2) {
+      const pat =
+        zoneIndex === 0
+          ? SLAM_LEAD_1
+          : zoneIndex === 1
+            ? SLAM_LEAD_2
+            : zoneIndex === 2
+              ? SLAM_LEAD_3
+              : SLAM_LEAD_4;
+      const leadMidi = pat[stepInBar];
+      if (leadMidi !== null) {
+        this.triggerLead(time, midiToFreq(leadMidi), stepDur * 1.85, zoneIndex >= 3 ? 0.155 : 0.13);
+      }
+    }
+
+    // 7. Dark emerald pad swell every 2 bars
+    if (stepInBar === 0 && bar % 2 === 0) {
+      this.triggerPadChord(
+        time,
+        [chordObj.chord[0] + 12, chordObj.chord[1] + 12, chordObj.chord[2] + 12],
+        stepDur * 18,
+        0.048,
+      );
+    }
+  }
+
   private triggerKick(time: number, volume: number): void {
     if (!this.ctx || !this.musicBus) return;
     const osc = this.ctx.createOscillator();
@@ -2390,6 +2493,34 @@ export class CyberAudioEngine {
     subGain.connect(sfxBus);
     sub.start(now);
     sub.stop(now + 0.48);
+  }
+
+  /** Punchy downward bass-drop slam whoosh when triggering a Black Slam Orb (Level 12) */
+  playSlamOrb(): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(62, now + 0.16);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2200, now);
+    filter.frequency.exponentialRampToValueAtTime(240, now + 0.18);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.28, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.21);
   }
 
   /**

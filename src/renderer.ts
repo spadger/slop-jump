@@ -3533,6 +3533,9 @@ export class GameRenderer {
         case 'ceiling_spike':
           this.drawSpike(ctx, sx, topY, obs.w, obs.h, true, beatPulse, isSolarForge);
           break;
+        case 'left_spike':
+          this.drawLeftSpike(ctx, sx, topY, obs.w, obs.h, beatPulse);
+          break;
         case 'stalagmite':
           this.drawIceSpire(ctx, sx, topY, obs.w, obs.h, false, zone, beatPulse, isVoidPrism);
           break;
@@ -3569,6 +3572,9 @@ export class GameRenderer {
           break;
         case 'orb':
           this.drawOrb(ctx, sx + obs.w * 0.5, topY + obs.h * 0.5, obs.w * 0.5, time, Boolean(obs.triggered));
+          break;
+        case 'slam_orb':
+          this.drawSlamOrb(ctx, sx + obs.w * 0.5, topY + obs.h * 0.5, obs.w * 0.5, time, Boolean(obs.triggered));
           break;
         case 'speed_fast':
           this.drawSpeedOrb(ctx, sx + obs.w * 0.5, topY + obs.h * 0.5, obs.w * 0.5, 'fast', time, Boolean(obs.triggered));
@@ -4357,6 +4363,129 @@ export class GameRenderer {
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Level 12 Horizontal Left-Pointing Side Spike mounted on the front vertical face of hanging walls.
+   */
+  private drawLeftSpike(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    topY: number,
+    w: number,
+    h: number,
+    beatPulse: number,
+  ): void {
+    ctx.save();
+    ctx.shadowColor = '#ff2d78';
+    ctx.shadowBlur = 11 + beatPulse * 6;
+    ctx.fillStyle = '#19061b';
+    ctx.strokeStyle = '#ff2d78';
+    ctx.lineWidth = 2.4;
+
+    // Outer razor triangle: base along right edge (x + w), tip pointing LEFT at (x, midY)
+    const midY = topY + h * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x + 1, midY);
+    ctx.lineTo(x + w, topY + 2);
+    ctx.lineTo(x + w, topY + h - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp neon inner bevel
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255, 160, 210, 0.72)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x + 10, midY);
+    ctx.lineTo(x + w - 5, topY + 9);
+    ctx.lineTo(x + w - 5, topY + h - 9);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Level 12 Black Slam Orb: pitch-black void core ringed by a blazing electric-white / magenta rim
+   * with a crisp downward chevron (▼). Tapping in mid-air rockets the player straight down!
+   */
+  private drawSlamOrb(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    time: number,
+    triggered: boolean,
+  ): void {
+    const pulse = 1 + Math.sin(time * 9) * 0.08;
+    const dropBob = (time * 28) % 14;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalAlpha = triggered ? 0.3 : 1;
+
+    // High-contrast bright white-violet aura behind the black orb so it stands out sharply on dark skies
+    const aura = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r * 2.15 * pulse);
+    aura.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+    aura.addColorStop(0.45, 'rgba(255, 45, 120, 0.42)');
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 2.15 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Counter-rotating bright white/silver outer dashed ring
+    ctx.save();
+    ctx.rotate(-time * 4.5);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.shadowColor = '#ffffff';
+    ctx.shadowBlur = 14;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.18 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Pitch-black core orb with crisp white rim
+    ctx.fillStyle = '#030308';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.shadowColor = '#ff2d78';
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.84, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner dark-crimson ring accent
+    ctx.strokeStyle = 'rgba(255, 45, 120, 0.78)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.64, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crisp white downward slam chevron inside the black core
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(-7, -4);
+    ctx.lineTo(7, -4);
+    ctx.lineTo(0, 7);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle animated downward drop arrow pulsing below the orb
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.85 - dropBob / 16).toFixed(2)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-6, r + 4 + dropBob);
+    ctx.lineTo(0, r + 10 + dropBob);
+    ctx.lineTo(6, r + 4 + dropBob);
+    ctx.stroke();
+
     ctx.restore();
   }
 
