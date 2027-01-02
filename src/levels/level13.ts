@@ -387,13 +387,13 @@ export function createLevel13(): LevelDefinition {
   // Snap DOWN inside tiny 96 px window [3080..3176] onto Deck B (5 tiles, safe TOP, spiked UNDERSIDE)!
   microLedge(3080, 4, 5, 'top');                 // x = 3080..3300, safe top y = 220
   fillCeilHazard(3180, 3440, 'wall3');           // ceiling monolith forces snap DOWN onto Deck B!
-  // Drop off Deck B (x = 3300) -> lands cleanly on floor ~x = 3457 (floor clear from 3360..3660),
-  // straight into a tight 68 px FLOOR SQUEEZE before Setpiece 3!
-  spiderSqueeze(3470, 3, 'floor', 68);           // x = 3470..3602
+  // Drop off Deck B (x = 3300) -> lands cleanly flat on floor at x = 3457 (right edge 3497),
+  // with a crisp runway into the tight 68 px FLOOR SQUEEZE at x = 3540 before Setpiece 3!
+  spiderSqueeze(3540, 3, 'floor', 68);           // x = 3540..3672
 
-  // Setpiece 3 (x = 3,660..5,720): 9-click Razor-Pocket Needle Sprint into CP 1 (x = 6,000)!
+  // Setpiece 3 (x = 3,740..5,800): 9-click Razor-Pocket Needle Sprint into CP 1 (x = 6,000)!
   // Pockets tighten from 100 px down to 88 px (barely 2 tiles wide for the 40 px spider!)
-  spiderGauntlet(3660, 'floor', [
+  spiderGauntlet(3740, 'floor', [
     { pocketPx: 100, runPx: 108, style: 'wall4' },
     { pocketPx: 98, runPx: 104, style: 'spikes' },
     { pocketPx: 96, runPx: 112, style: 'saw' },
@@ -430,13 +430,13 @@ export function createLevel13(): LevelDefinition {
   microLedge(8460, 5, 4, 'bottom');              // Deck 1: x = 8460..8636 (y = 220, barely clears wall3 spikes at 176!)
   fillFloorHazard(8500, 8700, 'wall3');          // monolith directly under Deck 1 — razor tight!
   // Snap DOWN into razor floor pocket [8700..8844], then snap UP to ceiling [8752..8844] (92 px pocket)!
-  fillFloorHazard(8844, 9440, 'spikes');
+  fillFloorHazard(8844, 9380, 'spikes');
   // Snap DOWN inside tiny 96 px window [9040..9136] onto Deck 2 (safe TOP, spiked UNDERSIDE)!
   microLedge(9040, 3, 5, 'top');                 // Deck 2: x = 9040..9260, safe top y = 176
   fillCeilHazard(9140, 9620, 'spikes');
   // From Deck 2 safe TOP -> snap UP onto Deck 3 (x = 9200..9464, y = 6, safe UNDERSIDE, spiked TOP)!
   microLedge(9200, 6, 6, 'bottom');              // Deck 3: x = 9200..9464, underside y = 224
-  // Drop off Deck 3 -> snap DOWN onto clean floor [9460..9720] into tight 66 px FLOOR SQUEEZE!
+  // Snap DOWN cleanly inside [9380..9464] onto floor into tight 66 px FLOOR SQUEEZE!
   spiderSqueeze(9580, 3, 'floor', 66);           // x = 9580..9712
 
   // Setpiece 6 (x = 9,780..11,680): 10-click Extreme Demon-Speed Finale (86 -> 80 px razor pockets!)
