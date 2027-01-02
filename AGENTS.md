@@ -35,9 +35,10 @@ Working guide for coding agents modifying **Pulse Vector** (`~/git/slopjump`), a
 - `src/levels/level7.ts` — Level 7 (`07 // TRIAD OVERDRIVE`, 2-minute multi-paradigm level, 64 bars / 120.0 s at 128 BPM: 60 s Runner + 30 s Normal Flight w/ moving obstacles + 30 s Inverted Flight w/ moving obstacles, 4 checkpoints).
 - `src/levels/level8.ts` — Level 8 (`08 // STELLAR PULL`, 60.0 s deep-space vertical ascent towards a growing star, 33 bars at 132 BPM, lethal corridor walls, 10 s alternating left/right lateral gravity with 2 s pre-switch warning cues, moving obstacles throughout, and a 15 s wide wavy tunnel, 4 checkpoints).
 - `src/levels/level9.ts` — Level 9 (`09 // ORB MATRIX`, 2-minute runner course, 64 bars / 120.0 s at 128 BPM, continuing directly from Level 8's blazing star-corona finale: mandatory vs. trap orbs, 3 beat-synced orb ladders, and 6 oscillating runner walls with pass-through holes including 4 orb-decision walls, 4 checkpoints).
+- `src/levels/level10.ts` — Level 10 (`10 // EVENT HORIZON`, 2-minute singularity flight finale, 64 bars / 120.0 s at 128 BPM, continuing from Level 9's collapsing stellar core: spinning accretion-disk black hole theme, variable Low-G/Heavy-G gravity zones, 3 EMP no-booster glide canyons, 2 rocking camera-tilt zones up to ±40°, 3 extra-life star shards, moving oscillating gates/cores, 5 fuel cells, 4 checkpoints).
 - `src/climbMotion.ts` — Single-source-of-truth moving-obstacle segment solver (`getClimbSolidSegments`) shared by collision detection and canvas rendering in vertical climb mode.
 - `src/flightMotion.ts` — Single-source-of-truth moving obstacle solver (`getFlightSolidRects`) shared by collision detection and canvas rendering for oscillating vertical flight gates, bobbing barriers, and runner oscillating walls with holes.
-- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6, LEVEL_7, LEVEL_8, LEVEL_9]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
+- `src/levels/index.ts` — Multi-level registry (`LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6, LEVEL_7, LEVEL_8, LEVEL_9, LEVEL_10]`) and unlock helpers (`getLevelAvailability`, `getNextLevel`).
 - `public/assets/` — Splash art (`title-hero.png`, `victory-hero.png`).
 
 ## Gameplay Rules (Preserve Unless Explicitly Changed)
@@ -147,9 +148,9 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
 - **10-Second Alternating Lateral Gravity & Lethal Walls:** `lethalWalls: true` renders crimson serrated hazard teeth on both corridor rails (touching either wall costs 1 life). `lateralGravityAccel: 760` px/s² switches left (`-1`) ↔ right (`+1`) every **10.0 seconds** (`0–10` L, `10–20` R, `20–30` L, `30–40` R, `40–50` L, `50–60` R). Visual & audio cues include ambient directional gravity-drift filaments, world-space dashed Gravity Switch gates (`◀◀ GRAVITY LEFT` / `▶▶ GRAVITY RIGHT`), a 2.0-second pre-switch countdown banner with pulsing upcoming-wall beacon + sonar double-ping (`playGravityWarning`), and a polarity-flip burst halo (`playGravityFlip`).
 - **Moving Obstacles Throughout + 15-Second Wide Wavy Tunnel:** `30` moving obstacles (`oscillate-block`, `oscillate-gate`, and safe-cycle `wrap-gate`) run across the entire 60 s ascent — including 4 compact gently oscillating solar drones inside the **exact 15.0-second (`25–40` s) wide `268` px sculpted wavy tunnel** (smooth 2.5-cycle sinusoidal S-wave canyon with `6.7×` craft width clearance so fighting lateral gravity and the `30.0` s mid-tunnel reversal stays fair).
 
-## Horizontal Flight Fuel Cell Mechanic (Levels 2, 3, 4, 5 & 7)
+## Horizontal Flight Fuel Cell Mechanic (Levels 2, 3, 4, 5, 7 & 10)
 
-- **Scope & Tank Burn:** Every horizontally scrolling Flappy-Bird flight level (`LEVEL_2`, `LEVEL_3`, `LEVEL_4`, `LEVEL_5`, and Acts II–III of `LEVEL_7`) starts flight with a **100% full fuel tank** (`fuel = 1.0`) and places **5 collectible plasma fuel cells** (`level.fuelCells`, `fuelConfig: { totalBurnTanks: 1.75, cellRefill: 0.34 }`) in obstacle-free flight lanes at varied altitudes. Fuel burns continuously during flight (`1.75` tanks over the full flight course) and each fuel cell restores `+34%` (clamped at `100%`), so collecting **fewer than 3 cells** always runs dry before the Finish Portal while **any 3 of the 5 cells** reaches the finish with fuel to spare. On Level 7, the fuel gauge remains visible at `100%` during Act I (Runner) and begins draining when Flight Mode engages.
+- **Scope & Tank Burn:** Every horizontally scrolling Flappy-Bird flight level (`LEVEL_2`, `LEVEL_3`, `LEVEL_4`, `LEVEL_5`, Acts II–III of `LEVEL_7`, and `LEVEL_10`) starts flight with a **100% full fuel tank** (`fuel = 1.0`) and places **5 collectible plasma fuel cells** (`level.fuelCells`, `fuelConfig: { totalBurnTanks: 1.75, cellRefill: 0.34 }`) in obstacle-free flight lanes at varied altitudes. Fuel burns continuously during flight (`1.75` tanks over the full flight course) and each fuel cell restores `+34%` (clamped at `100%`), so collecting **fewer than 3 cells** always runs dry before the Finish Portal while **any 3 of the 5 cells** reaches the finish with fuel to spare. On Level 7, the fuel gauge remains visible at `100%` during Act I (Runner) and begins draining when Flight Mode engages.
 - **HUD, Depletion & Checkpoint Fuel Snapshots:** A dedicated centred fuel bar row (`#hud-fuel-row` / `#hud-fuel`, emerald → amber ≤ 40% → pulsing red ≤ 20% with a low-fuel warning ping at ≤ 22%) sits directly beneath the top progress bar so it stays visible with zero horizontal overflow across desktop, tablet, and mobile viewports. Running out of fuel (`0%`) triggers an engine flame-out (`playFuelEmpty`), costs 1 life, and rewinds just like an obstacle collision. Passing any checkpoint (or placing `DBG` via `1`) snapshots the player's current fuel (`cp.savedFuel`); hitting an obstacle and rewinding to a checkpoint restores that exact fuel level (and respawns any fuel cells ahead of the checkpoint). Losing all lives without a `DBG` checkpoint resets to start with `100%` fuel.
 
 ## Level 9 Current Summary
@@ -162,15 +163,22 @@ Composite obstacle primitives in `src/levels/builder.ts` are **atomic units**—
   - **3 Beat-Synced Orb Ladders (`orbLadder`):** 3-rung (Bar 16.8), 4-rung (Bar 33.2), and 5-rung climax (Bar 56.2) vertical-diagonal staircases spaced 1 beat (`196` px, `+80` px) apart over continuous spike beds onto elevated sky-platforms, tracked smoothly by upward `cameraYOffset`.
   - **6 Oscillating Runner Walls with Pass-Through Holes:** Towering `540` px oscillating gates (2 pure jump-timing walls + **4 Decision-Orb Oscillating Walls** with a floating orb `118` px ahead where reading the moving hole dictates hitting the orb for a high opening vs. skipping for a low opening — verified 16/16 arrival phases passable on all 6 walls).
 
-## Planned Future Flight Mechanics (Backlog — Do Not Implement Until Asked)
+## Level 10 Current Summary
 
-Remember these mechanics for later Flappy-Bird-style flight levels:
+- **File:** `src/levels/level10.ts` (`10 // EVENT HORIZON`)
+- **Mode / Theme / Track:** `flight` (hold-to-thrust) · `event-horizon` (picks up from Level 9's collapsing stellar core: colossal spinning pitch-black event horizon with blazing golden photon ring, tilted relativistic accretion disk sweeping behind & in front of the black hole, lensed stars, and shattered Dyson pylons across 5 zones: `COLLAPSE`, `MICRO-GRAVITY`, `TIDAL SHEAR`, `WARP VORTEX`, `EVENT HORIZON`) · 128 BPM C#-minor cosmic synthwave (`event-horizon`)
+- **Duration & Checkpoints:** Exactly `120.0` seconds (`64` bars at 128 BPM, `48,000` px at `400` px/s) with **4 checkpoints** at Bars `13`, `26`, `39`, and `52` (each saving exact fuel snapshots).
+- **Singularity Mechanics:**
+  - **Variable Gravity Zones (`gravityZones`):** Floaty Low-G sectors (`0.58G` in Zone 2 & `0.60G` in Zone 5) and punchy Heavy-G sectors (`1.38G` in Zone 3 & `1.35G` in Zone 5 finale) with world-space portal gates, drift filaments, and live HUD modifier pills.
+  - **3 EMP No-Booster Glide Canyons (`noBoosterZones`):** Violet interference canyons at `1.0G` (`360` px), `1.38G` (`340` px), and `0.60G` (`460` px) with advance `▲ CLIMB · NO BOOSTER ▲` signposts and floor ridges forcing players to gain altitude beforehand and glide cleanly across while the booster is offline.
+  - **2 Rocking Camera Tides (`cameraTiltZones`):** Smooth ease-in/ease-out viewport roll rocking **±26°** (Zone 2) and **±40°** (Zone 4) with cockpit horizon degree ticks and overscanned sky backdrop.
+  - **3 Extra-Life Star Shards (`lifeShards`) + 5 Fuel Cells (`fuelCells`):** Collecting all 3 golden star shards (`★ 3/3`) awards **+1 Extra Life** (rendered as a golden bonus life pip when above default `6` lives) alongside the 5-cell depleting fuel tank and moving oscillating gates/cores.
 
-1. Sections with stronger or weaker gravity.
-2. Sections where the camera rotates (e.g. rocking 45 degrees back and forth).
-3. Collectibles on each level (collect 3 to earn an extra life).
-4. Sections where the booster is unavailable, requiring the player to gain enough altitude beforehand to glide through.
-5. Winning and deploying ad-hoc player checkpoints (using the `c` key) after clearing hard sections — unlike the permanent debug checkpoint (`1`), these ad-hoc checkpoints disappear once the player loses all of their lives.
+## Planned Future Mechanics (Backlog — Do Not Implement Until Asked)
+
+Remember this remaining mechanic for later levels:
+
+1. Winning and deploying ad-hoc player checkpoints (using the `c` key) after clearing hard sections — unlike the permanent debug checkpoint (`1`), these ad-hoc checkpoints disappear once the player loses all of their lives.
 
 ## Testing & Verification
 

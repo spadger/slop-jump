@@ -3,8 +3,11 @@ import { getFlightSolidRects } from './flightMotion';
 import type {
   Checkpoint,
   GravityBoundary,
+  GravityZone,
   LevelDefinition,
+  LifeShard,
   ModeSegment,
+  NoBoosterZone,
   Obstacle,
   PlayerState,
   RouteMarker,
@@ -31,6 +34,10 @@ export interface RenderFrameInput {
   holdRemaining: number;
   /** 0 when inactive; 0..1 during the end-of-level Finish Portal warp celebration */
   finishProgress: number;
+  /** Optional viewport camera roll angle in radians (e.g. Level 10 rocking tides) */
+  cameraTiltRad?: number;
+  /** True when player is inside an EMP no-booster dead zone */
+  empActive?: boolean;
 }
 
 export class GameRenderer {
@@ -103,6 +110,7 @@ export class GameRenderer {
     const isFluxCorridor = worldTheme === 'flux-corridor';
     const isTriad = worldTheme === 'triad-overdrive';
     const isOrbMatrix = worldTheme === 'orb-matrix';
+    const isEventHorizon = worldTheme === 'event-horizon';
     const activeModeSeg = (() => {
       const segs = frame.level.modeSegments;
       if (!segs || segs.length === 0) return null;
@@ -120,11 +128,28 @@ export class GameRenderer {
     const gravityDirection: 1 | -1 = isFlight
       ? frame.player.gravityDirection
       : (frame.level.flightConfig?.gravityDirection ?? 1);
+    const cameraTiltRad = frame.cameraTiltRad ?? 0;
+
+    // Pre-fill full viewport with deep sky gradient before any camera rotation so tilted corners never show blank gaps
+    if (Math.abs(cameraTiltRad) > 0.0005) {
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+      bgGrad.addColorStop(0, frame.zone.skyTop);
+      bgGrad.addColorStop(1, frame.zone.skyBottom);
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     ctx.save();
+    if (Math.abs(cameraTiltRad) > 0.0005) {
+      const pivotX = width * 0.5;
+      const pivotY = groundY - (frame.level.flightConfig?.ceilingHeightPx ?? 360) * 0.5;
+      ctx.translate(pivotX, pivotY);
+      ctx.rotate(cameraTiltRad);
+      ctx.translate(-pivotX, -pivotY);
+    }
     ctx.translate(frame.shakeX, frame.shakeY);
 
-    // 1. Sky gradient + stars/embers/aurora/gravity-filaments + beat-reactive horizon motif
+    // 1. Sky gradient + stars/embers/aurora/gravity-filaments/black-hole + beat-reactive horizon motif
     if (isSolarForge) {
       this.drawSolarForgeSky(ctx, width, height, groundY, frame);
     } else if (isCryoSpire) {
@@ -135,11 +160,13 @@ export class GameRenderer {
       this.drawFluxCorridorSky(ctx, width, height, groundY, frame, gravityDirection);
     } else if (isOrbMatrix) {
       this.drawStarCoronaSky(ctx, width, height, groundY, frame);
+    } else if (isEventHorizon) {
+      this.drawEventHorizonSky(ctx, width, height, groundY, frame);
     } else {
       this.drawSky(ctx, width, height, groundY, frame);
     }
 
-    // 2. Parallax skyline / forge megastructures / glacial spires / floating prism monoliths / flux coils / Dyson star-ring
+    // 2. Parallax skyline / forge megastructures / glacial spires / floating prism monoliths / flux coils / Dyson star-ring / event-horizon debris
     if (isSolarForge) {
       this.drawSolarForgeSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else if (isCryoSpire) {
@@ -150,6 +177,8 @@ export class GameRenderer {
       this.drawFluxCorridorSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else if (isOrbMatrix) {
       this.drawStarCoronaSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
+    } else if (isEventHorizon) {
+      this.drawEventHorizonSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else {
       this.drawParallaxSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
     }
@@ -214,6 +243,28 @@ export class GameRenderer {
         frame.beatPulse,
       );
     }
+    if (frame.level.gravityZones && frame.level.gravityZones.length > 0 && ceilingHeightPx) {
+      this.drawGravityZones(
+        ctx,
+        frame.level.gravityZones,
+        frame.cameraX,
+        groundY,
+        frame.cameraYOffset,
+        ceilingHeightPx,
+        frame.time,
+      );
+    }
+    if (frame.level.noBoosterZones && frame.level.noBoosterZones.length > 0 && ceilingHeightPx) {
+      this.drawNoBoosterZones(
+        ctx,
+        frame.level.noBoosterZones,
+        frame.cameraX,
+        groundY,
+        frame.cameraYOffset,
+        ceilingHeightPx,
+        frame.time,
+      );
+    }
     if (frame.level.routeMarkers && frame.level.routeMarkers.length > 0) {
       this.drawRouteMarkers(ctx, frame.level.routeMarkers, frame.cameraX, groundY, frame.cameraYOffset, frame.time);
     }
@@ -245,6 +296,9 @@ export class GameRenderer {
     );
     if (fuelCells && fuelCells.length > 0) {
       this.drawFuelCells(ctx, fuelCells, frame.cameraX, groundY, frame.cameraYOffset, frame.time, frame.beatPulse);
+    }
+    if (frame.level.lifeShards && frame.level.lifeShards.length > 0) {
+      this.drawLifeShards(ctx, frame.level.lifeShards, frame.cameraX, groundY, frame.cameraYOffset, frame.time, frame.beatPulse);
     }
 
     // 5. Particles (+ dramatic 3-act Finish Portal warp spectacle when finishing!)
@@ -282,9 +336,28 @@ export class GameRenderer {
         frame.time,
         frame.finishProgress,
       );
+      // Subtle EMP static crackle halo around craft while inside a no-booster dead zone
+      if (frame.empActive) {
+        const px = frame.player.x - frame.cameraX + frame.player.size * 0.5;
+        const py = groundY + frame.cameraYOffset - frame.player.y - frame.player.size * 0.5;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.lineDashOffset = -frame.time * 48;
+        ctx.beginPath();
+        ctx.arc(px, py, frame.player.size * 0.72 + Math.sin(frame.time * 24) * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     ctx.restore();
+
+    // 6a. Cockpit artificial-horizon pitch ticks when camera is rocking in a Gravity Tide zone
+    if (Math.abs(cameraTiltRad) > 0.015) {
+      this.drawCameraTiltOverlay(ctx, width, height, cameraTiltRad);
+    }
 
     // 6b. Subtle cyber-VCR rewind scanline tint during fast scroll-back
     if (frame.rewindMode === 'rewinding') {
@@ -2056,6 +2129,451 @@ export class GameRenderer {
 
       ctx.restore();
     }
+  }
+
+  /**
+   * Level 10 Event Horizon black-hole singularity sky:
+   * Pitch-black event horizon core ringed by a blazing gold-violet-cyan relativistic photon ring,
+   * tilted spinning accretion disk passing behind & in front of the singularity, and lensed star streaks.
+   */
+  private drawEventHorizonSky(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    groundY: number,
+    frame: RenderFrameInput,
+  ): void {
+    const overscan = Math.max(w, h) * 0.65;
+    const grad = ctx.createLinearGradient(0, -overscan * 0.5, 0, groundY + overscan * 0.3);
+    grad.addColorStop(0, frame.zone.skyTop);
+    grad.addColorStop(0.65, frame.zone.skyBottom);
+    grad.addColorStop(1, '#06030d');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-overscan, -overscan, w + overscan * 2, h + overscan * 2);
+
+    // Gravitational-lensed starfield curving subtly around the singularity
+    const bhX = w * 0.64;
+    const bhY = groundY - Math.min(260, groundY * 0.44);
+    const bhR = Math.min(w, h) * 0.13 + frame.beatPulse * 5;
+    const starScroll = frame.cameraX * 0.025;
+
+    ctx.save();
+    for (let i = 0; i < 64; i++) {
+      const sx = (((i * 211 + 43 - starScroll) % (w + 300)) + (w + 300)) % (w + 300) - 150;
+      const sy = ((i * 109 + 19) % Math.max(220, groundY + 120)) - 60;
+      const dx = sx - bhX;
+      const dy = sy - bhY;
+      const d = Math.hypot(dx, dy);
+      if (d < bhR * 1.15) continue;
+      const alpha = 0.3 + (i % 4) * 0.16;
+      ctx.fillStyle = i % 5 === 0 ? `${frame.zone.accent}` : `rgba(225, 236, 255, ${alpha.toFixed(2)})`;
+      ctx.globalAlpha = alpha;
+      const sz = i % 3 === 0 ? 2.4 : 1.5;
+      ctx.fillRect(sx, sy, sz, sz);
+    }
+    ctx.restore();
+
+    // Relativistic outer gravitational-lensing halo
+    const haloGrad = ctx.createRadialGradient(bhX, bhY, bhR * 0.85, bhX, bhY, bhR * 3.4);
+    haloGrad.addColorStop(0, `${frame.zone.accent}aa`);
+    haloGrad.addColorStop(0.28, `${frame.zone.accentSecondary}55`);
+    haloGrad.addColorStop(0.62, 'rgba(88, 28, 135, 0.16)');
+    haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = haloGrad;
+    ctx.beginPath();
+    ctx.arc(bhX, bhY, bhR * 3.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Back half of tilted relativistic accretion disk (behind event horizon)
+    ctx.save();
+    ctx.translate(bhX, bhY);
+    ctx.rotate(-0.22);
+    for (let ring = 0; ring < 3; ring++) {
+      const rx = bhR * (2.05 + ring * 0.42);
+      const ry = bhR * (0.44 + ring * 0.12);
+      ctx.strokeStyle = ring === 0 ? '#fff3d6' : ring === 1 ? frame.zone.accent : frame.zone.accentSecondary;
+      ctx.lineWidth = ring === 0 ? 5.5 : ring === 1 ? 3.8 : 2.2;
+      ctx.globalAlpha = ring === 0 ? 0.85 : 0.62 - ring * 0.12;
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = 18;
+      ctx.setLineDash([28 + ring * 10, 14]);
+      ctx.lineDashOffset = -frame.time * (52 - ring * 12);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Pitch-black Event Horizon singularity sphere + blazing photon ring
+    ctx.save();
+    ctx.fillStyle = '#020106';
+    ctx.beginPath();
+    ctx.arc(bhX, bhY, bhR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#fff5d6';
+    ctx.lineWidth = 3.2 + frame.beatPulse * 2;
+    ctx.shadowColor = frame.zone.accent;
+    ctx.shadowBlur = 24;
+    ctx.beginPath();
+    ctx.arc(bhX, bhY, bhR + 1.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Front glowing sweep of tilted accretion disk (passes IN FRONT of the black hole!)
+    ctx.save();
+    ctx.translate(bhX, bhY);
+    ctx.rotate(-0.22);
+    for (let ring = 0; ring < 3; ring++) {
+      const rx = bhR * (2.05 + ring * 0.42);
+      const ry = bhR * (0.44 + ring * 0.12);
+      ctx.strokeStyle = ring === 0 ? '#ffffff' : ring === 1 ? frame.zone.accent : frame.zone.accentSecondary;
+      ctx.lineWidth = ring === 0 ? 6.5 : ring === 1 ? 4.2 : 2.4;
+      ctx.globalAlpha = ring === 0 ? 0.92 : 0.72 - ring * 0.14;
+      ctx.shadowColor = frame.zone.accent;
+      ctx.shadowBlur = 20;
+      ctx.setLineDash([34 + ring * 8, 12]);
+      ctx.lineDashOffset = -frame.time * (58 - ring * 12);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Shattered Dyson-ring collector pylons & floating debris silhouetted against the Event Horizon */
+  private drawEventHorizonSkyline(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    groundY: number,
+    cameraX: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+    time: number,
+  ): void {
+    const scroll = cameraX * 0.18;
+    const spacing = 190;
+    const startIdx = Math.floor((scroll - 260) / spacing);
+    const endIdx = Math.ceil((scroll + w + 260) / spacing);
+
+    ctx.save();
+    for (let i = startIdx; i <= endIdx; i++) {
+      const sx = i * spacing - scroll;
+      const hash = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+      const pylonH = 74 + hash * 125;
+      const pylonW = 26 + (i % 3) * 10;
+      const lean = Math.sin(i * 2.1 + time * 0.35) * 6;
+
+      ctx.fillStyle = 'rgba(7, 4, 16, 0.84)';
+      ctx.beginPath();
+      ctx.moveTo(sx - pylonW * 0.5, groundY);
+      ctx.lineTo(sx - pylonW * 0.32 + lean, groundY - pylonH);
+      ctx.lineTo(sx + pylonW * 0.32 + lean, groundY - pylonH);
+      ctx.lineTo(sx + pylonW * 0.5, groundY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle glowing fracture seam on alternating pylons
+      if (i % 2 === 0) {
+        ctx.strokeStyle = `${zone.accent}${beatPulse > 0.25 ? '88' : '44'}`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(sx + lean * 0.5, groundY - pylonH + 14);
+        ctx.lineTo(sx, groundY - 16);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Renders variable-gravity flight zones (Low-G cyan float vs Heavy-G magenta compression) */
+  private drawGravityZones(
+    ctx: CanvasRenderingContext2D,
+    zones: GravityZone[],
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    ceilingHeightPx: number,
+    time: number,
+  ): void {
+    const baseY = groundY + cameraYOffset;
+    const ceilY = baseY - ceilingHeightPx;
+
+    for (const gz of zones) {
+      const sx0 = gz.startX - cameraX;
+      const sx1 = gz.endX - cameraX;
+      if (sx1 < -120 || sx0 > this.width + 120) continue;
+
+      const isLowG = gz.gravityScale < 1;
+      const col = isLowG ? '#00f5d4' : '#ff2d78';
+      const tint = isLowG ? 'rgba(0, 245, 212, 0.055)' : 'rgba(255, 45, 120, 0.065)';
+
+      const visL = Math.max(-80, sx0);
+      const visR = Math.min(this.width + 80, sx1);
+
+      ctx.save();
+      ctx.fillStyle = tint;
+      ctx.fillRect(visL, ceilY, visR - visL, ceilingHeightPx);
+
+      // Rising cyan drift filaments (Low-G) or heavy downward pull filaments (Heavy-G)
+      ctx.strokeStyle = isLowG ? 'rgba(0, 245, 212, 0.2)' : 'rgba(255, 45, 120, 0.22)';
+      ctx.lineWidth = 1.4;
+      const step = 110;
+      const firstX = Math.floor(gz.startX / step) * step;
+      for (let wx = firstX; wx < gz.endX; wx += step) {
+        const lx = wx - cameraX;
+        if (lx < -30 || lx > this.width + 30) continue;
+        const speed = isLowG ? -55 : 115;
+        const phase = ((time * speed + (wx % 200)) % ceilingHeightPx + ceilingHeightPx) % ceilingHeightPx;
+        const y0 = ceilY + phase;
+        ctx.beginPath();
+        ctx.moveTo(lx, y0);
+        ctx.lineTo(lx, y0 + (isLowG ? 28 : 40));
+        ctx.stroke();
+      }
+
+      // Vertical glowing entry portal gate + label banner
+      if (sx0 > -140 && sx0 < this.width + 140) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([12, 10]);
+        ctx.lineDashOffset = -time * 36;
+        ctx.beginPath();
+        ctx.moveTo(sx0, ceilY + 8);
+        ctx.lineTo(sx0, baseY - 8);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const pillW = 166;
+        const py = ceilY + 26;
+        ctx.fillStyle = 'rgba(8, 12, 26, 0.9)';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(sx0 - pillW * 0.5, py - 12, pillW, 24, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '800 10px "Cabinet Grotesk", Satoshi, sans-serif';
+        ctx.fillStyle = col;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(gz.label, sx0, py + 0.5);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /** Renders EMP Booster-Offline glide canyons + "GAIN ALTITUDE" advance warning signposts */
+  private drawNoBoosterZones(
+    ctx: CanvasRenderingContext2D,
+    zones: NoBoosterZone[],
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    ceilingHeightPx: number,
+    time: number,
+  ): void {
+    const baseY = groundY + cameraYOffset;
+    const ceilY = baseY - ceilingHeightPx;
+
+    for (const nz of zones) {
+      const sx0 = nz.startX - cameraX;
+      const sx1 = nz.endX - cameraX;
+      const warnX = sx0 - 290;
+      if (sx1 < -160 || warnX > this.width + 160) continue;
+
+      ctx.save();
+
+      // Advance "▲ GAIN ALTITUDE · NO BOOSTER ▲" warning marker ahead of entry
+      if (warnX > -150 && warnX < this.width + 150) {
+        const wy = ceilY + ceilingHeightPx * 0.32 + Math.sin(time * 5.5) * 6;
+        const pillW = 168;
+        ctx.fillStyle = 'rgba(34, 10, 56, 0.9)';
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.roundRect(warnX - pillW * 0.5, wy - 13, pillW, 26, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '800 10px "Cabinet Grotesk", Satoshi, sans-serif';
+        ctx.fillStyle = '#f3e8ff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('▲ CLIMB · NO BOOSTER ▲', warnX, wy + 0.5);
+      }
+
+      // Shimmering violet EMP interference curtain spanning the dead zone
+      const wPx = sx1 - sx0;
+      const empGrad = ctx.createLinearGradient(sx0, ceilY, sx1, ceilY);
+      empGrad.addColorStop(0, 'rgba(168, 85, 247, 0.24)');
+      empGrad.addColorStop(0.5, 'rgba(126, 34, 206, 0.14)');
+      empGrad.addColorStop(1, 'rgba(168, 85, 247, 0.24)');
+      ctx.fillStyle = empGrad;
+      ctx.fillRect(sx0, ceilY, wPx, ceilingHeightPx);
+
+      // Animated diagonal EMP static scanlines clipped to the zone
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(sx0, ceilY, wPx, ceilingHeightPx);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(216, 180, 254, 0.16)';
+      ctx.lineWidth = 2;
+      const offset = (time * 60) % 36;
+      for (let x = sx0 - ceilingHeightPx; x < sx1 + ceilingHeightPx; x += 36) {
+        ctx.beginPath();
+        ctx.moveTo(x + offset, ceilY);
+        ctx.lineTo(x + offset + 120, baseY);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Entry & exit glowing EMP boundary laser rails
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 3;
+      ctx.shadowColor = '#a855f7';
+      ctx.shadowBlur = 14;
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = -time * 52;
+      ctx.beginPath();
+      ctx.moveTo(sx0, ceilY + 6);
+      ctx.lineTo(sx0, baseY - 6);
+      ctx.moveTo(sx1, ceilY + 6);
+      ctx.lineTo(sx1, baseY - 6);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Top EMP zone header badge
+      const midX = (sx0 + sx1) * 0.5;
+      const badgeW = 142;
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(38, 10, 62, 0.92)';
+      ctx.strokeStyle = '#d8b4fe';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(midX - badgeW * 0.5, ceilY + 14, badgeW, 24, 9);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '800 10px "Cabinet Grotesk", Satoshi, sans-serif';
+      ctx.fillStyle = '#f3e8ff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(nz.label ?? 'EMP · NO BOOSTER', midX, ceilY + 26.5);
+
+      ctx.restore();
+    }
+  }
+
+  /** Renders collectible golden-magenta 4-point Star Shards (collect 3 for +1 Extra Life!) */
+  private drawLifeShards(
+    ctx: CanvasRenderingContext2D,
+    shards: LifeShard[],
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    time: number,
+    beatPulse: number,
+  ): void {
+    const baseY = groundY + cameraYOffset;
+    for (const shard of shards) {
+      if (shard.collected) continue;
+      const sx = shard.x - cameraX;
+      if (sx < -80 || sx > this.width + 80) continue;
+      const bob = Math.sin(time * 4.8 + shard.id * 2.1) * 7;
+      const sy = baseY - shard.y + bob;
+      const pulse = 1 + beatPulse * 0.14;
+
+      ctx.save();
+      ctx.translate(sx, sy);
+
+      // Radiant gold-magenta aura
+      const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 36 * pulse);
+      aura.addColorStop(0, 'rgba(255, 245, 190, 0.92)');
+      aura.addColorStop(0.45, 'rgba(255, 190, 11, 0.45)');
+      aura.addColorStop(0.75, 'rgba(255, 45, 120, 0.18)');
+      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 36 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Orbiting dashed diamond halo
+      ctx.save();
+      ctx.rotate(-time * 2.6);
+      ctx.strokeStyle = 'rgba(255, 230, 130, 0.78)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 21 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Spinning 4-point star shard crystal
+      ctx.save();
+      ctx.rotate(time * 2.2);
+      const outer = 16 * pulse;
+      const inner = 6 * pulse;
+      ctx.fillStyle = '#ffbe0b';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.shadowColor = '#ffbe0b';
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const r = i % 2 === 0 ? outer : inner;
+        const a = (i * Math.PI) / 4;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.font = '800 9px Satoshi, sans-serif';
+      ctx.fillStyle = '#fff3b0';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('★ SHARD', 0, -24);
+
+      ctx.restore();
+    }
+  }
+
+  /** Cockpit artificial-horizon angle ticks flanking viewport edges during camera-tilt zones */
+  private drawCameraTiltOverlay(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    tiltRad: number,
+  ): void {
+    const deg = Math.round((tiltRad * 180) / Math.PI);
+    const cy = h * 0.52;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.32)';
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.font = '700 10px ui-monospace, Menlo, monospace';
+    ctx.textBaseline = 'middle';
+
+    // Left & right bank indicator brackets
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? 16 : w - 16;
+      ctx.beginPath();
+      ctx.moveTo(x, cy - 42);
+      ctx.lineTo(x + side * -8, cy - 42);
+      ctx.moveTo(x, cy);
+      ctx.lineTo(x + side * -14, cy);
+      ctx.moveTo(x, cy + 42);
+      ctx.lineTo(x + side * -8, cy + 42);
+      ctx.stroke();
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillText(`${deg >= 0 ? '+' : ''}${deg}°`, w - 26, cy);
+    ctx.restore();
   }
 
   private drawFinishPortal(

@@ -11,7 +11,8 @@ export type WorldTheme =
   | 'orbital-ascent'
   | 'triad-overdrive'
   | 'stellar-pull'
-  | 'orb-matrix';
+  | 'orb-matrix'
+  | 'event-horizon';
 
 export type MusicTrackId =
   | 'neon-circuit'
@@ -22,7 +23,8 @@ export type MusicTrackId =
   | 'orbital-ascent'
   | 'triad-overdrive'
   | 'stellar-pull'
-  | 'orb-matrix';
+  | 'orb-matrix'
+  | 'event-horizon';
 
 export type ObstacleType =
   | 'spike'
@@ -170,6 +172,41 @@ export interface FuelConfig {
   cellRefill: number;
 }
 
+export interface GravityZone {
+  startX: number;
+  endX: number;
+  /** Multiplier applied to flightConfig.gravity (< 1 = low-G, > 1 = heavy-G) */
+  gravityScale: number;
+  /** Multiplier applied to flightConfig.thrustAccel so controls remain balanced */
+  thrustScale: number;
+  label: string;
+}
+
+export interface NoBoosterZone {
+  startX: number;
+  endX: number;
+  label?: string;
+}
+
+export interface CameraTiltZone {
+  startX: number;
+  endX: number;
+  /** Peak camera rock angle in degrees (e.g. 26 or 40) */
+  maxAngleDeg: number;
+  /** Oscillation speed in rad/s */
+  omega: number;
+  /** Smooth entry/exit fade distance in world px */
+  fadePx?: number;
+  label?: string;
+}
+
+export interface LifeShard {
+  id: number;
+  x: number;
+  y: number;
+  collected: boolean;
+}
+
 export interface ZoneTheme {
   startX: number;
   name: string;
@@ -253,6 +290,14 @@ export interface LevelDefinition {
   fuelCells?: FuelCell[];
   /** Depleting fuel tank burn & refill tuning for flight levels */
   fuelConfig?: FuelConfig;
+  /** Optional variable-gravity flight sectors (stronger / weaker gravity) */
+  gravityZones?: GravityZone[];
+  /** Optional EMP dead zones where the booster is unavailable and the player must glide through */
+  noBoosterZones?: NoBoosterZone[];
+  /** Optional camera-rocking gravity-tide zones */
+  cameraTiltZones?: CameraTiltZone[];
+  /** Optional collectible star shards (collect 3 to earn an extra life) */
+  lifeShards?: LifeShard[];
   bpm: number;
   /** Horizontal scroll speed in px/sec */
   speed: number;

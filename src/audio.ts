@@ -309,6 +309,39 @@ const ORB_LEAD_4: Array<number | null> = [
   89, null, 92, 89, 91, null, 89, 84, 87, null, 89, 92, 96, null, 92, null,
 ];
 
+// ==================== LEVEL 10: EVENT HORIZON (128 BPM C# minor Singularity Synthwave) ====================
+// Progression A (Zones 0–2): C#m -> A -> E -> B
+const HORIZON_PROG_A = [
+  { root: 37, chord: [49, 52, 56, 61] }, // C#m
+  { root: 33, chord: [45, 49, 52, 57] }, // A
+  { root: 40, chord: [52, 56, 59, 64] }, // E
+  { root: 35, chord: [47, 51, 54, 59] }, // B
+];
+
+// Progression B (Zones 3–4): F#m -> A -> C#m -> G#
+const HORIZON_PROG_B = [
+  { root: 42, chord: [54, 57, 61, 66] }, // F#m
+  { root: 33, chord: [45, 49, 52, 57] }, // A
+  { root: 37, chord: [49, 52, 56, 61] }, // C#m
+  { root: 44, chord: [56, 60, 63, 68] }, // G#
+];
+
+const HORIZON_ARP_ORDER = [0, 1, 2, 3, 2, 1, 3, 2, 0, 2, 3, 1, 3, 2, 1, 0];
+const HORIZON_BASS_STEPS = new Set([0, 2, 4, 6, 8, 10, 12, 14, 15]);
+
+const HORIZON_LEAD_1: Array<number | null> = [
+  73, null, null, 76, 80, null, 78, null, 76, null, 73, null, 71, null, 73, null,
+];
+const HORIZON_LEAD_2: Array<number | null> = [
+  80, null, 83, null, 85, null, 83, 80, 78, null, 80, null, 76, null, 73, null,
+];
+const HORIZON_LEAD_3: Array<number | null> = [
+  85, null, 88, 85, 83, null, 80, null, 83, null, 85, 88, 92, null, 88, null,
+];
+const HORIZON_LEAD_4: Array<number | null> = [
+  88, null, 92, 88, 90, null, 88, 85, 83, null, 85, 88, 95, null, 92, null,
+];
+
 export class CyberAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -666,49 +699,56 @@ export class CyberAudioEngine {
     const isTriad = this.musicTrack === 'triad-overdrive';
     const isStellar = this.musicTrack === 'stellar-pull';
     const isOrbMatrix = this.musicTrack === 'orb-matrix';
-    const prog = isOrbMatrix
+    const isHorizon = this.musicTrack === 'event-horizon';
+    const prog = isHorizon
       ? zoneIndex >= 3
-        ? ORB_PROG_B
-        : ORB_PROG_A
-      : isStellar
-        ? zoneIndex >= 2
-          ? STELLAR_PROG_B
-          : STELLAR_PROG_A
-        : isTriad
-          ? zoneIndex >= 3
-            ? TRIAD_PROG_C
-            : zoneIndex === 2
-              ? TRIAD_PROG_B
-              : TRIAD_PROG_A
-          : isOrbit
-            ? zoneIndex >= 2
-              ? ORBIT_PROG_B
-              : ORBIT_PROG_A
-            : isFlux
-              ? zoneIndex % 2 === 1
-                ? FLUX_PROG_B
-                : FLUX_PROG_A
-              : isPhase
-                ? zoneIndex === 2
-                  ? PHASE_PROG_B
-                  : PHASE_PROG_A
-                : isCryo
+        ? HORIZON_PROG_B
+        : HORIZON_PROG_A
+      : isOrbMatrix
+        ? zoneIndex >= 3
+          ? ORB_PROG_B
+          : ORB_PROG_A
+        : isStellar
+          ? zoneIndex >= 2
+            ? STELLAR_PROG_B
+            : STELLAR_PROG_A
+          : isTriad
+            ? zoneIndex >= 3
+              ? TRIAD_PROG_C
+              : zoneIndex === 2
+                ? TRIAD_PROG_B
+                : TRIAD_PROG_A
+            : isOrbit
+              ? zoneIndex >= 2
+                ? ORBIT_PROG_B
+                : ORBIT_PROG_A
+              : isFlux
+                ? zoneIndex % 2 === 1
+                  ? FLUX_PROG_B
+                  : FLUX_PROG_A
+                : isPhase
                   ? zoneIndex === 2
-                    ? CRYO_PROG_B
-                    : CRYO_PROG_A
-                  : isSolar
-                    ? zoneIndex === 1
-                      ? SOLAR_PROG_B
-                      : SOLAR_PROG_A
-                    : zoneIndex === 3
-                      ? PROG_B
-                      : PROG_A;
+                    ? PHASE_PROG_B
+                    : PHASE_PROG_A
+                  : isCryo
+                    ? zoneIndex === 2
+                      ? CRYO_PROG_B
+                      : CRYO_PROG_A
+                    : isSolar
+                      ? zoneIndex === 1
+                        ? SOLAR_PROG_B
+                        : SOLAR_PROG_A
+                      : zoneIndex === 3
+                        ? PROG_B
+                        : PROG_A;
     const chordObj = prog[bar % prog.length];
 
     // Pick actual song note (lead if present, otherwise arp) pitched slightly up for fast-rewind tape feel
     const arpIdx = (
-      isOrbMatrix
-        ? ORB_ARP_ORDER
+      isHorizon
+        ? HORIZON_ARP_ORDER
+        : isOrbMatrix
+          ? ORB_ARP_ORDER
         : isStellar
           ? STELLAR_ARP_ORDER
           : isTriad
@@ -923,6 +963,10 @@ export class CyberAudioEngine {
     }
     if (this.musicTrack === 'orb-matrix') {
       this.scheduleOrbMatrixStep(step, time, stepDur);
+      return;
+    }
+    if (this.musicTrack === 'event-horizon') {
+      this.scheduleEventHorizonStep(step, time, stepDur);
       return;
     }
 
@@ -1569,6 +1613,79 @@ export class CyberAudioEngine {
     }
   }
 
+  /**
+   * Level 10 epic cosmic singularity synthwave track: 128 BPM C# minor Event Horizon.
+   * Driving relentless sub-octave bass, wide cinematic pad swells, sparkling space arps,
+   * and an anthemic soaring lead climbing through gravity-well & warp-vortex phases.
+   */
+  private scheduleEventHorizonStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(4, zoneIndex);
+
+    const prog = zoneIndex >= 3 ? HORIZON_PROG_B : HORIZON_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Deep punchy 4-on-the-floor kick (+ heroic double-kick on climax zones)
+    if (stepInBar % 4 === 0 || (zoneIndex >= 3 && (stepInBar === 14 || (bar % 2 === 1 && stepInBar === 15)))) {
+      this.triggerKick(time, zoneIndex >= 2 ? 0.56 : 0.48);
+    }
+
+    // 2. Massive cyber snare on beats 2 & 4
+    if (bar >= 1 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 3 ? 0.3 : 0.24);
+    }
+
+    // 3. Relentless propulsion hi-hats
+    const openHat = stepInBar % 4 === 2;
+    this.triggerHat(time, openHat ? 0.13 : 0.05, openHat ? 0.075 : 0.025);
+
+    // 4. Rolling dark-synth bassline with octave surges
+    if (HORIZON_BASS_STEPS.has(stepInBar)) {
+      const octLift = stepInBar === 6 || stepInBar === 14 || stepInBar === 15;
+      const bassMidi = chordObj.root + (octLift ? 12 : 0);
+      const cutoff = 1150 + zoneIndex * 220;
+      this.triggerBass(time, midiToFreq(bassMidi), stepDur * 0.92, cutoff);
+    }
+
+    // 5. Shimmering orbital 16th arpeggio
+    const arpIdx = HORIZON_ARP_ORDER[stepInBar];
+    const arpOct = zoneIndex >= 3 ? 24 : 12;
+    this.triggerArp(time, midiToFreq(chordObj.chord[arpIdx] + arpOct), stepDur * 0.88, 0.12);
+
+    // 6. Soaring Event Horizon lead anthem
+    if (bar >= 2) {
+      const pattern =
+        zoneIndex === 0
+          ? HORIZON_LEAD_1
+          : zoneIndex === 1
+            ? HORIZON_LEAD_2
+            : zoneIndex === 2
+              ? HORIZON_LEAD_3
+              : HORIZON_LEAD_4;
+      const leadMidi = pattern[stepInBar];
+      if (leadMidi !== null) {
+        const climaxLift = zoneIndex === 4 && bar % 4 === 3 && stepInBar >= 8 ? 2 : 0;
+        this.triggerLead(time, midiToFreq(leadMidi + climaxLift), stepDur * 2.0, zoneIndex >= 3 ? 0.16 : 0.135);
+      }
+    }
+
+    // 7. Wide cosmic orchestral pad wash every 2 bars
+    if (stepInBar === 0 && bar % 2 === 0) {
+      this.triggerPadChord(
+        time,
+        [chordObj.chord[0] + 12, chordObj.chord[1] + 12, chordObj.chord[2] + 12],
+        stepDur * 18,
+        0.055,
+      );
+    }
+  }
+
   private triggerKick(time: number, volume: number): void {
     if (!this.ctx || !this.musicBus) return;
     const osc = this.ctx.createOscillator();
@@ -1871,6 +1988,70 @@ export class CyberAudioEngine {
     gain.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.46);
+  }
+
+  /** Crystalline rising arpeggio on collecting an extra-life star shard */
+  playShardPickup(count: number): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+    const base = 76 + count * 3;
+    [base, base + 4, base + 7].forEach((m, idx) => {
+      const t = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(midiToFreq(m), t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.22, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(sfxBus);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+
+  /** Triumphant golden major-9th fanfare when collecting all 3 shards for +1 Extra Life */
+  playExtraLife(): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+    [73, 77, 80, 85, 89].forEach((m, idx) => {
+      const t = now + idx * 0.065;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(midiToFreq(m), t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.24, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(gain);
+      gain.connect(sfxBus);
+      osc.start(t);
+      osc.stop(t + 0.44);
+    });
+  }
+
+  /** Short muted electric glitch tick when trying to fire the booster inside an EMP dead zone */
+  playEmpBuzz(): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.linearRampToValueAtTime(95, now + 0.075);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    osc.connect(gain);
+    gain.connect(sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.09);
   }
 
   playCheckpoint(): void {

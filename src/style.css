@@ -225,12 +225,65 @@ body {
   color: var(--color-text-muted);
 }
 
-/* Dedicated centred depleting fuel tank row (Levels 2, 3, 4, 5 & 7) */
+/* Dedicated centred depleting fuel tank row (Levels 2, 3, 4, 5, 7 & 10) */
 .hud-fuel-row {
   display: flex;
   justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 6px;
   pointer-events: none;
+}
+
+.hud-shards,
+.hud-mod-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: var(--radius-full);
+  background: rgba(8, 12, 26, 0.88);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+
+.hud-shards {
+  color: #ffd166;
+  border: 1px solid rgba(255, 209, 102, 0.55);
+}
+
+.hud-shards.complete {
+  color: #08101c;
+  background: linear-gradient(90deg, #ffbe0b, #ffd166);
+  border-color: #ffffff;
+  box-shadow: 0 0 16px rgba(255, 190, 11, 0.75);
+}
+
+.hud-mod-badge {
+  color: #72efdd;
+  border: 1px solid rgba(0, 245, 212, 0.55);
+}
+
+.hud-mod-badge.heavy {
+  color: #ff6b9d;
+  border-color: rgba(255, 45, 120, 0.7);
+}
+
+.hud-mod-badge.emp {
+  color: #e9d5ff;
+  background: rgba(52, 14, 78, 0.92);
+  border-color: rgba(192, 132, 252, 0.88);
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.55);
+}
+
+.hud-mod-badge.tilt {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.7);
 }
 
 .hud-fuel {
@@ -375,6 +428,12 @@ body {
   border-color: rgba(255, 255, 255, 0.16);
   box-shadow: none;
   transform: rotate(45deg) scale(0.68);
+}
+
+.life-pip.bonus {
+  background: #ffbe0b;
+  border-color: #fff6cc;
+  box-shadow: 0 0 12px rgba(255, 190, 11, 0.9);
 }
 
 /* HUD Icon Buttons */

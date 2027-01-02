@@ -13,13 +13,16 @@ import { ParticlePool } from './particles';
 import { GameRenderer } from './renderer';
 import { loadSaveData, persistSaveData } from './storage';
 import type {
+  CameraTiltZone,
   Checkpoint,
   ClimbPhysicsConfig,
   FlightPhysicsConfig,
   GameScreen,
+  GravityZone,
   LevelDefinition,
   LevelMode,
   ModeSegment,
+  NoBoosterZone,
   Obstacle,
   PlayerState,
   SaveData,
@@ -101,12 +104,14 @@ export class PulseVectorGame {
   private respawnTimer = 0;
   private pendingFullReset = false;
 
-  // Depleting fuel tank state (horizontally scrolling flight levels)
+  // Depleting fuel tank & Level 10 singularity flight state
   private fuel = 1.0;
   private rewindStartFuel = 1.0;
   private rewindTargetFuel = 1.0;
   private lowFuelWarned = false;
   private fuelRefillFlashTimer = 0;
+  private extraLifeAwarded = false;
+  private cameraTiltRad = 0;
   private hudFuelFillEl: HTMLElement | null = null;
   private hudFuelPctEl: HTMLElement | null = null;
 
@@ -167,6 +172,8 @@ export class PulseVectorGame {
   private readonly hudTimerEl: HTMLElement;
   private readonly hudFuelRowEl: HTMLElement;
   private readonly hudFuelEl: HTMLElement;
+  private readonly hudShardsEl: HTMLElement;
+  private readonly hudModBadgeEl: HTMLElement;
   private readonly hudLivesEl: HTMLElement;
   private readonly hudMuteBtn: HTMLButtonElement;
   private readonly hudMuteIconEl: HTMLElement;
@@ -216,8 +223,10 @@ export class PulseVectorGame {
     this.hudCheckpointMarkersEl = this.getEl('hud-checkpoint-markers');
     this.hudProgressPctEl = this.getEl('hud-progress-pct');
     this.hudTimerEl = this.getEl('hud-timer');
-    this.hudFuelRowEl = this.getEl('hud-fuel-row');
-    this.hudFuelEl = this.getEl('hud-fuel');
+    this.hudFuelRowEl = this.ensureHudFuelRow();
+    this.hudFuelEl = this.ensureChildEl(this.hudFuelRowEl, 'hud-fuel', 'hud-fuel');
+    this.hudShardsEl = this.ensureChildEl(this.hudFuelRowEl, 'hud-shards', 'hud-shards hidden');
+    this.hudModBadgeEl = this.ensureChildEl(this.hudFuelRowEl, 'hud-mod-badge', 'hud-mod-badge hidden');
     this.hudLivesEl = this.getEl('hud-lives');
     this.hudMuteBtn = this.getEl<HTMLButtonElement>('hud-mute-btn');
     this.hudMuteIconEl = this.getEl('hud-mute-icon');
@@ -284,6 +293,29 @@ export class PulseVectorGame {
     return el as T;
   }
 
+  private ensureHudFuelRow(): HTMLElement {
+    const existing = document.getElementById('hud-fuel-row');
+    if (existing) return existing;
+    const row = document.createElement('div');
+    row.id = 'hud-fuel-row';
+    row.className = 'hud-fuel-row hidden';
+    this.hudEl.appendChild(row);
+    return row;
+  }
+
+  private ensureChildEl(parent: HTMLElement, id: string, className: string): HTMLElement {
+    const existing = document.getElementById(id);
+    if (existing) {
+      if (existing.parentElement !== parent) parent.appendChild(existing);
+      return existing;
+    }
+    const el = document.createElement('div');
+    el.id = id;
+    el.className = className;
+    parent.appendChild(el);
+    return el;
+  }
+
   private cloneLevel(def: LevelDefinition): LevelDefinition {
     return {
       ...def,
@@ -296,6 +328,10 @@ export class PulseVectorGame {
       modeSegments: def.modeSegments ? def.modeSegments.map((s) => ({ ...s })) : undefined,
       fuelCells: def.fuelCells ? def.fuelCells.map((f) => ({ ...f, collected: false })) : undefined,
       fuelConfig: def.fuelConfig ? { ...def.fuelConfig } : undefined,
+      gravityZones: def.gravityZones ? def.gravityZones.map((g) => ({ ...g })) : undefined,
+      noBoosterZones: def.noBoosterZones ? def.noBoosterZones.map((n) => ({ ...n })) : undefined,
+      cameraTiltZones: def.cameraTiltZones ? def.cameraTiltZones.map((t) => ({ ...t })) : undefined,
+      lifeShards: def.lifeShards ? def.lifeShards.map((s) => ({ ...s, collected: false })) : undefined,
       checkpoints: def.checkpoints.map((c) => ({ ...c, activated: false, savedFuel: undefined })),
       zones: def.zones.map((z) => ({ ...z })),
       obstacles: def.obstacles.map((o) => ({
@@ -820,6 +856,8 @@ export class PulseVectorGame {
     this.rewindTargetFuel = 1.0;
     this.lowFuelWarned = false;
     this.fuelRefillFlashTimer = 0;
+    this.extraLifeAwarded = false;
+    this.cameraTiltRad = 0;
     this.respawnTimer = 0;
     this.rewindPhase = 'none';
     this.rewindDuration = 0;
@@ -869,6 +907,13 @@ export class PulseVectorGame {
         'Tap Space on orbs to jump · Skip trap orbs',
         'info',
         2.4,
+      );
+    } else if (this.level.worldTheme === 'event-horizon') {
+      this.showToast(
+        'EVENT HORIZON',
+        'Watch gravity shifts, EMP dead zones & collect 3 shards for +1 life',
+        'info',
+        2.6,
       );
     }
 
@@ -943,39 +988,137 @@ export class PulseVectorGame {
     return count;
   }
 
+  private getCollectedShardCount(): number {
+    const shards = this.level.lifeShards;
+    if (!shards) return 0;
+    let count = 0;
+    for (const s of shards) {
+      if (s.collected) count++;
+    }
+    return count;
+  }
+
+  private getActiveGravityZoneAtX(x: number): GravityZone | null {
+    const zones = this.level.gravityZones;
+    if (!zones) return null;
+    for (const z of zones) {
+      if (x >= z.startX && x <= z.endX) return z;
+    }
+    return null;
+  }
+
+  private getActiveNoBoosterZoneAtX(x: number): NoBoosterZone | null {
+    const zones = this.level.noBoosterZones;
+    if (!zones) return null;
+    for (const z of zones) {
+      if (x >= z.startX && x <= z.endX) return z;
+    }
+    return null;
+  }
+
+  private getActiveCameraTiltZoneAtX(x: number): CameraTiltZone | null {
+    const zones = this.level.cameraTiltZones;
+    if (!zones) return null;
+    for (const z of zones) {
+      if (x >= z.startX && x <= z.endX) return z;
+    }
+    return null;
+  }
+
+  private computeTargetCameraTiltRad(x: number): number {
+    const z = this.getActiveCameraTiltZoneAtX(x);
+    if (!z) return 0;
+    const fade = Math.max(120, z.fadePx ?? 520);
+    const inEnv = Math.min(1, Math.max(0, (x - z.startX) / fade));
+    const outEnv = Math.min(1, Math.max(0, (z.endX - x) / fade));
+    const smoothIn = inEnv * inEnv * (3 - 2 * inEnv);
+    const smoothOut = outEnv * outEnv * (3 - 2 * outEnv);
+    const env = Math.min(smoothIn, smoothOut);
+    const phase = ((x - z.startX) / this.level.speed) * z.omega;
+    return ((z.maxAngleDeg * Math.PI) / 180) * env * Math.sin(phase);
+  }
+
   private setupFuelHud(): void {
-    if (!this.hasFuelSystem()) {
+    const hasFuel = this.hasFuelSystem();
+    const hasShards = Boolean(this.level.lifeShards && this.level.lifeShards.length > 0);
+    if (!hasFuel && !hasShards) {
       this.hudFuelRowEl.classList.add('hidden');
       this.hudFuelEl.innerHTML = '';
       this.hudFuelFillEl = null;
       this.hudFuelPctEl = null;
+      this.hudShardsEl.classList.add('hidden');
+      this.hudModBadgeEl.classList.add('hidden');
       return;
     }
 
-    this.hudFuelEl.innerHTML =
-      '<span class="hud-fuel-tag">FUEL</span>' +
-      '<div class="hud-fuel-bar"><div class="hud-fuel-fill"></div></div>' +
-      '<span class="hud-fuel-pct">100%</span>';
-    this.hudFuelFillEl = this.hudFuelEl.querySelector('.hud-fuel-fill');
-    this.hudFuelPctEl = this.hudFuelEl.querySelector('.hud-fuel-pct');
+    if (hasFuel) {
+      this.hudFuelEl.classList.remove('hidden');
+      this.hudFuelEl.innerHTML =
+        '<span class="hud-fuel-tag">FUEL</span>' +
+        '<div class="hud-fuel-bar"><div class="hud-fuel-fill"></div></div>' +
+        '<span class="hud-fuel-pct">100%</span>';
+      this.hudFuelFillEl = this.hudFuelEl.querySelector('.hud-fuel-fill');
+      this.hudFuelPctEl = this.hudFuelEl.querySelector('.hud-fuel-pct');
+    } else {
+      this.hudFuelEl.classList.add('hidden');
+      this.hudFuelFillEl = null;
+      this.hudFuelPctEl = null;
+    }
     this.hudFuelRowEl.classList.remove('hidden');
   }
 
   private updateFuelHud(): void {
-    if (!this.hasFuelSystem() || !this.hudFuelFillEl || !this.hudFuelPctEl) {
+    const hasFuel = this.hasFuelSystem();
+    const shards = this.level.lifeShards;
+    const hasShards = Boolean(shards && shards.length > 0);
+    if (!hasFuel && !hasShards) {
       this.hudFuelRowEl.classList.add('hidden');
       return;
     }
 
-    const clamped = Math.max(0, Math.min(1, this.fuel));
-    const pct = Math.round(clamped * 100);
     this.hudFuelRowEl.classList.remove('hidden');
-    this.hudFuelEl.classList.toggle('low', clamped <= 0.4 && clamped > 0.2);
-    this.hudFuelEl.classList.toggle('critical', clamped <= 0.2);
-    this.hudFuelEl.classList.toggle('refill-flash', this.fuelRefillFlashTimer > 0);
-    this.hudFuelFillEl.style.width = `${(clamped * 100).toFixed(1)}%`;
-    this.hudFuelPctEl.textContent = `${pct}%`;
-    this.hudFuelEl.setAttribute('aria-label', `Fuel tank ${pct}%`);
+
+    if (hasFuel && this.hudFuelFillEl && this.hudFuelPctEl) {
+      const clamped = Math.max(0, Math.min(1, this.fuel));
+      const pct = Math.round(clamped * 100);
+      this.hudFuelEl.classList.remove('hidden');
+      this.hudFuelEl.classList.toggle('low', clamped <= 0.4 && clamped > 0.2);
+      this.hudFuelEl.classList.toggle('critical', clamped <= 0.2);
+      this.hudFuelEl.classList.toggle('refill-flash', this.fuelRefillFlashTimer > 0);
+      this.hudFuelFillEl.style.width = `${(clamped * 100).toFixed(1)}%`;
+      this.hudFuelPctEl.textContent = `${pct}%`;
+      this.hudFuelEl.setAttribute('aria-label', `Fuel tank ${pct}%`);
+    }
+
+    if (hasShards && shards) {
+      const got = this.getCollectedShardCount();
+      const total = shards.length;
+      const done = this.extraLifeAwarded || got >= total;
+      this.hudShardsEl.classList.remove('hidden');
+      this.hudShardsEl.classList.toggle('complete', done);
+      this.hudShardsEl.textContent = done ? `★ ${total}/${total} +1 LIFE` : `★ ${got}/${total}`;
+    } else {
+      this.hudShardsEl.classList.add('hidden');
+    }
+
+    const emp = this.getActiveNoBoosterZoneAtX(this.player.x);
+    const gz = this.getActiveGravityZoneAtX(this.player.x);
+    const tz = this.getActiveCameraTiltZoneAtX(this.player.x);
+    if (emp) {
+      this.hudModBadgeEl.classList.remove('hidden', 'heavy', 'tilt');
+      this.hudModBadgeEl.classList.add('emp');
+      this.hudModBadgeEl.textContent = 'EMP · NO BOOSTER';
+    } else if (gz) {
+      this.hudModBadgeEl.classList.remove('hidden', 'emp', 'tilt');
+      this.hudModBadgeEl.classList.toggle('heavy', gz.gravityScale > 1);
+      this.hudModBadgeEl.textContent = gz.label;
+    } else if (tz) {
+      this.hudModBadgeEl.classList.remove('hidden', 'emp', 'heavy');
+      this.hudModBadgeEl.classList.add('tilt');
+      this.hudModBadgeEl.textContent = tz.label ?? `TILT ±${tz.maxAngleDeg}°`;
+    } else {
+      this.hudModBadgeEl.classList.add('hidden');
+    }
   }
 
   private appendCheckpointHudMarker(cp: Checkpoint): void {
@@ -1141,9 +1284,11 @@ export class PulseVectorGame {
 
   private renderLifePips(): void {
     this.hudLivesEl.innerHTML = '';
-    for (let i = 0; i < this.level.maxLives; i++) {
+    const pipCount = Math.max(this.level.maxLives, this.lives);
+    for (let i = 0; i < pipCount; i++) {
       const pip = document.createElement('span');
-      pip.className = `life-pip${i >= this.lives ? ' lost' : ''}`;
+      const isBonus = i >= this.level.maxLives;
+      pip.className = `life-pip${isBonus ? ' bonus' : ''}${i >= this.lives ? ' lost' : ''}`;
       this.hudLivesEl.appendChild(pip);
     }
     this.hudLivesEl.setAttribute('aria-label', `${this.lives} of ${this.level.maxLives} lives remaining`);
@@ -1635,7 +1780,13 @@ export class PulseVectorGame {
       p.flipFlash = Math.max(0, p.flipFlash - dt * 4.5);
     }
 
-    // 1. Vertical control: tap-to-flip gravity (Level 4) OR hold-to-thrust booster (Levels 2–3, 5)
+    // 1. Vertical control: tap-to-flip gravity (Level 4) OR hold-to-thrust booster (Levels 2–3, 5, 7, 10)
+    //    Supports variable-gravity sectors (gravityZones) & EMP booster-offline canyons (noBoosterZones).
+    const activeGravZone = this.getActiveGravityZoneAtX(p.x);
+    const effGravity = cfg.gravity * (activeGravZone?.gravityScale ?? 1);
+    const effThrust = cfg.thrustAccel * (activeGravZone?.thrustScale ?? 1);
+    const empBlocked = Boolean(this.getActiveNoBoosterZoneAtX(p.x));
+
     let thrusting = false;
     if (isFlipMode) {
       if (this.jumpJustPressed) {
@@ -1659,20 +1810,23 @@ export class PulseVectorGame {
       }
       p.thrusterActive = false;
       p.thrusterPower = 0;
-      p.vy -= p.gravityDirection * cfg.gravity * dt;
+      p.vy -= p.gravityDirection * effGravity * dt;
       p.vy = Math.max(cfg.maxVyDown, Math.min(cfg.maxVyUp, p.vy));
       this.audio.setThrusterActive(false);
     } else {
       const gDir: 1 | -1 = hasGravityBoundaries ? p.gravityDirection : (cfg.gravityDirection ?? 1);
       p.gravityDirection = gDir;
-      thrusting = this.jumpHeld;
+      if (empBlocked && this.jumpJustPressed) {
+        this.audio.playEmpBuzz();
+      }
+      thrusting = this.jumpHeld && !empBlocked;
       p.thrusterActive = thrusting;
       if (thrusting) {
         p.thrusterPower = Math.min(1, p.thrusterPower + dt * 16);
-        p.vy += gDir * (cfg.thrustAccel - cfg.gravity) * dt;
+        p.vy += gDir * (effThrust - effGravity) * dt;
       } else {
         p.thrusterPower = Math.max(0, p.thrusterPower - dt * 12);
-        p.vy -= gDir * cfg.gravity * dt;
+        p.vy -= gDir * effGravity * dt;
       }
       p.vy = Math.max(cfg.maxVyDown, Math.min(cfg.maxVyUp, p.vy));
       this.audio.setThrusterActive(thrusting);
@@ -1835,6 +1989,47 @@ export class PulseVectorGame {
         this.handleObstacleHit('fuel');
         this.jumpJustPressed = false;
         return;
+      }
+    }
+
+    // 6c. Collectible Extra-Life Star Shards (collect 3 to earn +1 Extra Life!)
+    const lifeShards = this.level.lifeShards;
+    if (lifeShards && lifeShards.length > 0) {
+      const pcx = p.x + p.size * 0.5;
+      const pcy = p.y + p.size * 0.5;
+      const pickupRSq = 54 * 54;
+      for (const shard of lifeShards) {
+        if (shard.collected) continue;
+        const dx = pcx - shard.x;
+        const dy = pcy - shard.y;
+        if (dx * dx + dy * dy <= pickupRSq) {
+          shard.collected = true;
+          const got = this.getCollectedShardCount();
+          const total = lifeShards.length;
+          if (got >= total && !this.extraLifeAwarded) {
+            this.extraLifeAwarded = true;
+            this.lives += 1;
+            this.renderLifePips();
+            this.audio.playExtraLife();
+            this.particles.emitShockwave(shard.x, shard.y, '#ffbe0b', 68);
+            this.showToast(
+              'EXTRA LIFE EARNED!',
+              `${total}/${total} Shards collected · ${this.lives} lives`,
+              'checkpoint',
+              2.2,
+            );
+          } else {
+            this.audio.playShardPickup(got);
+            this.particles.emitShockwave(shard.x, shard.y, '#ffbe0b', 46);
+            this.showToast(
+              `STAR SHARD ${got} / ${total}`,
+              `Collect ${total - got} more for +1 extra life`,
+              'info',
+              1.6,
+            );
+          }
+          this.updateFuelHud();
+        }
       }
     }
 
@@ -2337,12 +2532,19 @@ export class PulseVectorGame {
       this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 10);
 
       // Smoothly scrub fuel gauge back to the destination checkpoint's saved fuel (or 100% at start)
-      // and respawn any fuel cells passed after player.x so they can be collected again on retry
+      // and respawn any fuel cells & star shards passed after player.x so they can be collected again on retry
       if (this.hasFuelSystem()) {
         this.fuel = this.rewindStartFuel + (this.rewindTargetFuel - this.rewindStartFuel) * easedT;
         for (const cell of this.level.fuelCells!) {
           if (cell.collected && this.player.x < cell.x) {
             cell.collected = false;
+          }
+        }
+      }
+      if (this.level.lifeShards && this.level.lifeShards.length > 0) {
+        for (const shard of this.level.lifeShards) {
+          if (shard.collected && this.player.x < shard.x) {
+            shard.collected = false;
           }
         }
       }
@@ -2402,6 +2604,14 @@ export class PulseVectorGame {
           if (cell.x >= this.rewindTargetX - 20) cell.collected = false;
         }
       }
+      if (this.level.lifeShards) {
+        for (const shard of this.level.lifeShards) {
+          if (shard.x >= this.rewindTargetX - 20) shard.collected = false;
+        }
+        if (debugIdx < 0) {
+          this.extraLifeAwarded = false;
+        }
+      }
       this.fuel = debugIdx >= 0 ? this.getCheckpointSavedFuel(debugIdx) : 1.0;
       this.lowFuelWarned = this.fuel <= 0.22;
       this.pendingFullReset = false;
@@ -2422,6 +2632,11 @@ export class PulseVectorGame {
       if (this.level.fuelCells) {
         for (const cell of this.level.fuelCells) {
           if (cell.x >= this.rewindTargetX - 20) cell.collected = false;
+        }
+      }
+      if (this.level.lifeShards) {
+        for (const shard of this.level.lifeShards) {
+          if (shard.x >= this.rewindTargetX - 20) shard.collected = false;
         }
       }
       this.fuel =
@@ -2480,6 +2695,14 @@ export class PulseVectorGame {
     const shakeY = shakeScale > 0 ? (Math.random() - 0.5) * 2 * shakeScale : 0;
 
     const zone = this.getCurrentZone(this.screen === 'welcome' ? this.cameraX % this.level.lengthPx : this.player.x);
+    const targetTilt =
+      this.screen === 'playing' || this.screen === 'respawning'
+        ? this.computeTargetCameraTiltRad(this.player.x)
+        : 0;
+    this.cameraTiltRad += (targetTilt - this.cameraTiltRad) * 0.22;
+    if (Math.abs(this.cameraTiltRad) < 0.0004 && targetTilt === 0) {
+      this.cameraTiltRad = 0;
+    }
 
     this.renderer.render({
       level: this.level,
@@ -2501,6 +2724,8 @@ export class PulseVectorGame {
           : 'none',
       holdRemaining: this.rewindPhase === 'hold' ? Math.max(0, this.holdTimer / CHECKPOINT_HOLD_SECONDS) : 0,
       finishProgress: this.screen === 'finishing' ? Math.min(1, this.finishTimer / FINISH_ANIM_SECONDS) : 0,
+      cameraTiltRad: this.cameraTiltRad,
+      empActive: this.screen === 'playing' && Boolean(this.getActiveNoBoosterZoneAtX(this.player.x)),
     });
   }
 
@@ -2611,6 +2836,24 @@ export class PulseVectorGame {
                 fraction: Number(this.fuel.toFixed(4)),
                 collectedCells: this.getCollectedFuelCount(),
                 totalCells: this.level.fuelCells!.length,
+              },
+            }
+          : {}),
+        ...(this.level.lifeShards && this.level.lifeShards.length > 0
+          ? {
+              shards: {
+                collected: this.getCollectedShardCount(),
+                total: this.level.lifeShards.length,
+                extraLifeAwarded: this.extraLifeAwarded,
+              },
+            }
+          : {}),
+        ...(this.level.gravityZones?.length || this.level.noBoosterZones?.length || this.level.cameraTiltZones?.length
+          ? {
+              flightModifiers: {
+                gravityScale: this.getActiveGravityZoneAtX(this.player.x)?.gravityScale ?? 1,
+                empOffline: Boolean(this.getActiveNoBoosterZoneAtX(this.player.x)),
+                cameraTiltDeg: Math.round((this.cameraTiltRad * 180) / Math.PI),
               },
             }
           : {}),
