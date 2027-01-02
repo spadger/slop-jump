@@ -445,7 +445,12 @@ export class PulseVectorGame {
       }
       return this.getClimbConfig().spawnLateralX;
     }
-    if (activeMode !== 'flight') return 0;
+    if (activeMode !== 'flight') {
+      if (this.level.invertedCeilingPx && this.getExpectedGravityAtX(spawnX) === -1) {
+        return this.level.invertedCeilingPx - PLAYER_SIZE;
+      }
+      return 0;
+    }
     if (checkpointIndex >= 0) {
       const cp = this.level.checkpoints[checkpointIndex];
       if (cp?.spawnY !== undefined) return cp.spawnY;
@@ -1927,13 +1932,15 @@ export class PulseVectorGame {
       p.respawnFlash = Math.max(0, p.respawnFlash - dt * 2.4);
     }
 
+    const gDir = p.gravityDirection;
+
     // 2. Jump trigger (auto-jump when held, or buffered tap; suppressed while still holding a Black Slam Orb press!)
     if (!this.jumpHeld) {
       this.slamHoldSuppress = false;
     }
     const wantsJump = (this.jumpHeld && !this.slamHoldSuppress) || this.jumpJustPressed || p.jumpBufferTimer > 0;
     if (wantsJump && p.coyoteTimer > 0) {
-      p.vy = JUMP_VY;
+      p.vy = gDir * JUMP_VY;
       p.grounded = false;
       p.coyoteTimer = 0;
       p.jumpBufferTimer = 0;
@@ -1942,18 +1949,41 @@ export class PulseVectorGame {
       this.orbConsumedOnPress = true; // don't also consume an overlapping orb on the same jump press
       this.audio.playJump();
       const zone = this.getCurrentZone(p.x);
-      this.particles.emitJumpBurst(p.x + p.size * 0.5, p.y, zone.accent);
+      this.particles.emitJumpBurst(p.x + p.size * 0.5, gDir === 1 ? p.y : p.y + p.size, zone.accent);
     }
 
     // 3. Integrate motion
     p.x += this.level.speed * this.speedMultiplier * dt;
-    p.vy -= GRAVITY * dt;
+
+    // 3a. Runner-mode Upside-Down Gravity Boundary portals (Level 12+)
+    if (this.level.gravityBoundaries && this.level.gravityBoundaries.length > 0 && this.level.invertedCeilingPx) {
+      for (const b of this.level.gravityBoundaries) {
+        if (prevX < b.flipX && p.x >= b.flipX && p.gravityDirection !== b.toGravityDirection) {
+          p.gravityDirection = b.toGravityDirection;
+          p.vy *= 0.25;
+          p.grounded = false;
+          p.flipFlash = 1;
+          this.audio.playGravityFlip(b.toGravityDirection);
+          this.particles.emitPolarityFlip(p.x + p.size * 0.5, p.y + p.size * 0.5, b.toGravityDirection);
+          this.showToast(
+            b.toGravityDirection === -1 ? 'UPSIDE-DOWN GRAVITY' : 'NORMAL GRAVITY RESTORED',
+            b.toGravityDirection === -1 ? 'Gravity inverted — run on the ceiling!' : 'Returning to ground track',
+            'checkpoint',
+            1.8,
+          );
+        }
+      }
+    }
+
+    const activeGDir = p.gravityDirection;
+    p.vy -= activeGDir * GRAVITY * dt;
     p.y += p.vy * dt;
 
     // 3b. Multi-paradigm Runner -> Flight transition lift (smooth launch into mid-air flight!)
     let enteredFlightThisStep = false;
     if (this.getActiveModeAtX(prevX) === 'runner' && this.getActiveModeAtX(p.x) === 'flight') {
       enteredFlightThisStep = true;
+      this.speedMultiplier = 1.0;
       p.y = Math.max(p.y, 28);
       p.vy = Math.max(p.vy, 340);
       p.grounded = false;
@@ -1969,9 +1999,19 @@ export class PulseVectorGame {
       this.showToast('FLIGHT MODE ENGAGED', 'Hold Space to fire thruster', 'checkpoint', 2.0);
     }
 
-    // Ground floor resolution (y = 0)
+    // Ground floor (y = 0) and Inverted Ceiling Rail (y = invertedCeilingPx) resolution
     p.grounded = false;
-    if (p.y <= 0) {
+    if (activeGDir === -1 && this.level.invertedCeilingPx) {
+      const ceilingTopY = this.level.invertedCeilingPx - p.size;
+      if (p.y >= ceilingTopY) {
+        p.y = ceilingTopY;
+        if (p.vy > 0) p.vy = 0;
+        p.grounded = true;
+      } else if (p.y <= 0) {
+        p.y = 0;
+        if (p.vy < 0) p.vy = 0;
+      }
+    } else if (p.y <= 0) {
       p.y = 0;
       if (p.vy < 0) p.vy = 0;
       p.grounded = true;
@@ -2036,7 +2076,7 @@ export class PulseVectorGame {
       p.rotation += diff * Math.min(1, dt * 26);
       if (Math.abs(diff) < 0.02) p.rotation = targetAngle;
     } else {
-      p.rotation += ROTATION_SPEED * dt;
+      p.rotation += p.gravityDirection * ROTATION_SPEED * dt;
     }
 
     // 6. Trail & sparks
@@ -2053,7 +2093,7 @@ export class PulseVectorGame {
 
     // 7. Camera follow (horizontal lock + smooth vertical follow for high skybridges & orb ladders)
     this.cameraX = p.x - this.getPlayerLeadOffset();
-    const desiredCamY = p.y > 140 ? (p.y - 140) * 0.82 : 0;
+    const desiredCamY = this.level.invertedCeilingPx ? 0 : p.y > 140 ? (p.y - 140) * 0.82 : 0;
     this.cameraYOffset += (desiredCamY - this.cameraYOffset) * Math.min(1, dt * 8);
 
     // 7b. Chasing Black Hole Escape Speed Boosts (Level 11: 4 boosts placed, need at least 3 to outrun singularity!)
@@ -2679,28 +2719,46 @@ export class PulseVectorGame {
         const overlapsY = pTop > blockBottom + 2 && pBottom < blockTop;
         if (!overlapsY) continue;
 
-        // Safe top landing (with generous 12px step-up forgiveness so grazing ledge top feels great)
-        if (prevY >= blockTop - 12 && p.vy <= 0) {
-          p.y = blockTop;
-          p.vy = 0;
-          p.grounded = true;
-        } else if (prevY + p.size <= blockBottom + 10 && p.vy > 0) {
-          // Clean head bump on underside of floating platform
-          p.y = blockBottom - p.size;
-          p.vy = 0;
+        if (p.gravityDirection === -1) {
+          // Upside-down runner gravity: safe landing on block UNDERSIDE, harmless head bump on block top!
+          if (prevY + p.size <= blockBottom + 12 && p.vy >= 0) {
+            p.y = blockBottom - p.size;
+            p.vy = 0;
+            p.grounded = true;
+          } else if (prevY >= blockTop - 10 && p.vy < 0) {
+            p.y = blockTop;
+            p.vy = 0;
+          } else {
+            this.handleObstacleHit();
+            return true;
+          }
         } else {
-          // Lethal impact with the solid front face of the block
-          this.handleObstacleHit();
-          return true;
+          // Safe top landing (with generous 12px step-up forgiveness so grazing ledge top feels great)
+          if (prevY >= blockTop - 12 && p.vy <= 0) {
+            p.y = blockTop;
+            p.vy = 0;
+            p.grounded = true;
+          } else if (prevY + p.size <= blockBottom + 10 && p.vy > 0) {
+            // Clean head bump on underside of floating platform
+            p.y = blockBottom - p.size;
+            p.vy = 0;
+          } else {
+            // Lethal impact with the solid front face of the block
+            this.handleObstacleHit();
+            return true;
+          }
         }
       } else if (obs.type === 'pad') {
-        if (!obs.triggered && this.aabbOverlap(pLeft, pBottom, pRight, pTop, obs.x, obs.y, obs.x + obs.w, obs.y + obs.h + 8)) {
+        if (
+          !obs.triggered &&
+          this.aabbOverlap(pLeft, pBottom, pRight, pTop, obs.x, obs.y - 8, obs.x + obs.w, obs.y + obs.h + 8)
+        ) {
           obs.triggered = true;
-          p.vy = PAD_VY;
+          p.vy = p.gravityDirection * PAD_VY;
           p.grounded = false;
           p.coyoteTimer = 0;
           this.audio.playPadBoost();
-          this.particles.emitShockwave(obs.x + obs.w * 0.5, obs.y + 10, '#c8ff2e', 38);
+          this.particles.emitShockwave(obs.x + obs.w * 0.5, obs.y + obs.h * 0.5, '#c8ff2e', 38);
         }
       } else if (obs.type === 'speed_fast' || obs.type === 'speed_slow' || obs.type === 'speed_normal') {
         // Touching / jumping onto a speed orb immediately shifts horizontal runner velocity
@@ -2744,7 +2802,7 @@ export class PulseVectorGame {
             obs.triggered = true;
             this.orbConsumedOnPress = true;
             this.slamHoldSuppress = true;
-            p.vy = SLAM_ORB_VY;
+            p.vy = p.gravityDirection * SLAM_ORB_VY;
             p.grounded = false;
             p.coyoteTimer = 0;
             p.jumpBufferTimer = 0;
@@ -2769,7 +2827,7 @@ export class PulseVectorGame {
           if (canTrigger) {
             obs.triggered = true;
             this.orbConsumedOnPress = true;
-            p.vy = ORB_VY;
+            p.vy = p.gravityDirection * ORB_VY;
             p.grounded = false;
             p.coyoteTimer = 0;
             p.jumpBufferTimer = 0;

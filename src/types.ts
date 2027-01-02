@@ -353,6 +353,8 @@ export interface LevelDefinition {
   lifeShards?: LifeShard[];
   /** Optional paired teleport wormhole portals that warp the player past impassable barriers */
   warpPortals?: WarpPortal[];
+  /** Optional ceiling rail height (world Y px) for runner-mode upside-down gravity zones (Level 12+) */
+  invertedCeilingPx?: number;
   /** Collectible black-hole escape speed boosts (Level 11: 4 placed, need at least 3 to outrun the singularity) */
   speedBoosts?: SpeedBoost[];
   /** Tuning for the chasing black hole lead meter on Level 11 */

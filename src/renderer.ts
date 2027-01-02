@@ -138,6 +138,7 @@ export class GameRenderer {
     const isOrbMatrix = worldTheme === 'orb-matrix';
     const isEventHorizon = worldTheme === 'event-horizon';
     const isRiftVelocity = worldTheme === 'rift-velocity';
+    const isGravitySlam = worldTheme === 'gravity-slam';
     const introProgress = frame.introProgress ?? -1;
     const isIntro = introProgress >= 0 && introProgress < 1;
     const activeModeSeg = (() => {
@@ -229,7 +230,7 @@ export class GameRenderer {
       this.drawStarCoronaSky(ctx, width, height, groundY, frame);
     } else if (isEventHorizon) {
       this.drawEventHorizonSky(ctx, width, height, groundY, frame, isIntro);
-    } else if (isRiftVelocity) {
+    } else if (isRiftVelocity || isGravitySlam) {
       this.drawDeepSpaceSky(ctx, width, height, groundY, frame);
     } else {
       this.drawSky(ctx, width, height, groundY, frame);
@@ -248,7 +249,7 @@ export class GameRenderer {
       this.drawStarCoronaSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else if (isEventHorizon) {
       this.drawEventHorizonSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
-    } else if (isRiftVelocity) {
+    } else if (isRiftVelocity || isGravitySlam) {
       this.drawDeepSpaceAsteroids(ctx, width, groundY, frame.cameraX, frame.zone, frame.time);
     } else {
       this.drawParallaxSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
@@ -286,6 +287,21 @@ export class GameRenderer {
         firstFlightSeg?.startX,
       );
     }
+    // Runner-mode Upside-Down Gravity Zone ceiling track (spans cleanly between invert & return portals!)
+    if (frame.level.invertedCeilingPx && frame.level.gravityBoundaries && frame.level.gravityBoundaries.length >= 2) {
+      this.drawInvertedRunnerCeiling(
+        ctx,
+        width,
+        groundY,
+        frame.level.invertedCeilingPx,
+        frame.level.gravityBoundaries,
+        frame.cameraX,
+        frame.cameraYOffset,
+        frame.zone,
+        frame.beatPulse,
+        frame.time,
+      );
+    }
 
     // 4. World entities (mode transition portals, gravity boundaries, route signposts, checkpoints, finish portal, obstacles)
     if (frame.level.modeSegments && frame.level.modeSegments.length > 1 && ceilingHeightPx) {
@@ -300,14 +316,15 @@ export class GameRenderer {
         frame.beatPulse,
       );
     }
-    if (frame.level.gravityBoundaries && frame.level.gravityBoundaries.length > 0 && ceilingHeightPx) {
+    const boundaryCeilingPx = frame.level.invertedCeilingPx ?? ceilingHeightPx;
+    if (frame.level.gravityBoundaries && frame.level.gravityBoundaries.length > 0 && boundaryCeilingPx) {
       this.drawGravityBoundaries(
         ctx,
         frame.level.gravityBoundaries,
         frame.cameraX,
         groundY,
         frame.cameraYOffset,
-        ceilingHeightPx,
+        boundaryCeilingPx,
         frame.player.x + frame.player.size * 0.5,
         frame.time,
         frame.beatPulse,
@@ -1902,6 +1919,78 @@ export class GameRenderer {
     ctx.lineTo(w + 16, groundY);
     ctx.stroke();
     ctx.restore();
+  }
+
+  /**
+   * Renders the glowing upside-down ceiling track for Runner-mode inverted gravity zones (Level 12+),
+   * spanning strictly between the invert entry portal and the normal-gravity return portal.
+   */
+  private drawInvertedRunnerCeiling(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    groundY: number,
+    ceilingHeightPx: number,
+    boundaries: NonNullable<LevelDefinition['gravityBoundaries']>,
+    cameraX: number,
+    cameraYOffset: number,
+    zone: ZoneTheme,
+    beatPulse: number,
+    time: number,
+  ): void {
+    const ceilY = groundY - ceilingHeightPx + cameraYOffset;
+    for (let i = 0; i < boundaries.length; i++) {
+      if (boundaries[i].toGravityDirection !== -1) continue;
+      const startWorldX = boundaries[i].startX;
+      const endWorldX = i + 1 < boundaries.length ? boundaries[i + 1].endX : startWorldX + 12000;
+      const sx0 = Math.max(-20, startWorldX - cameraX);
+      const sx1 = Math.min(w + 20, endWorldX - cameraX);
+      if (sx1 <= sx0) continue;
+
+      ctx.save();
+      // Subtle translucent dark deck strip above the ceiling rail
+      const deckH = 26;
+      const deckGrad = ctx.createLinearGradient(0, ceilY - deckH, 0, ceilY);
+      deckGrad.addColorStop(0, 'rgba(6, 12, 32, 0.25)');
+      deckGrad.addColorStop(1, 'rgba(18, 12, 46, 0.88)');
+      ctx.fillStyle = deckGrad;
+      ctx.fillRect(sx0, ceilY - deckH, sx1 - sx0, deckH);
+
+      // Subtle rising anti-gravity filaments inside the inverted zone
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.16)';
+      ctx.lineWidth = 1.3;
+      const step = 96;
+      const firstLineX = Math.floor((cameraX + sx0) / step) * step;
+      for (let wx = firstLineX; wx <= cameraX + sx1; wx += step) {
+        if (wx < startWorldX || wx > endWorldX) continue;
+        const lx = wx - cameraX;
+        const phase = ((time * 90 + (wx % 193)) % (ceilingHeightPx - 40));
+        const ly = groundY - phase;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx, Math.max(ceilY + 4, ly - 32));
+        ctx.stroke();
+      }
+
+      // Glowing neon magenta-cyan ceiling runner rail
+      ctx.strokeStyle = '#c084fc';
+      ctx.shadowColor = zone.accent;
+      ctx.shadowBlur = 14 + beatPulse * 8;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(sx0, ceilY);
+      ctx.lineTo(sx1, ceilY);
+      ctx.stroke();
+
+      // Bright white core specular highlight along rail
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(sx0, ceilY - 0.5);
+      ctx.lineTo(sx1, ceilY - 0.5);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private drawFlightCeiling(
@@ -3568,7 +3657,16 @@ export class GameRenderer {
           }
           break;
         case 'pad':
-          this.drawPad(ctx, sx, topY, obs.w, obs.h, time, Boolean(obs.triggered));
+          this.drawPad(
+            ctx,
+            sx,
+            topY,
+            obs.w,
+            obs.h,
+            time,
+            Boolean(obs.triggered),
+            obs.y >= 260,
+          );
           break;
         case 'orb':
           this.drawOrb(ctx, sx + obs.w * 0.5, topY + obs.h * 0.5, obs.w * 0.5, time, Boolean(obs.triggered));
@@ -4309,6 +4407,7 @@ export class GameRenderer {
     h: number,
     time: number,
     triggered: boolean,
+    inverted = false,
   ): void {
     const color = triggered ? '#ffffff' : '#c8ff2e';
     ctx.save();
@@ -4316,18 +4415,29 @@ export class GameRenderer {
     ctx.shadowBlur = 14;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.roundRect(x + 3, topY + 4, w - 6, h - 4, [8, 8, 2, 2]);
+    if (inverted) {
+      ctx.roundRect(x + 3, topY, w - 6, h - 4, [2, 2, 8, 8]);
+    } else {
+      ctx.roundRect(x + 3, topY + 4, w - 6, h - 4, [8, 8, 2, 2]);
+    }
     ctx.fill();
 
-    // Animated rising chevron above pad
+    // Animated launch chevron (rising above floor pad, or dropping below upside-down ceiling pad)
     const bob = (time * 32) % 14;
     ctx.strokeStyle = '#c8ff2e';
     ctx.lineWidth = 2;
     ctx.globalAlpha = 1 - bob / 14;
     ctx.beginPath();
-    ctx.moveTo(x + w * 0.28, topY - 4 - bob);
-    ctx.lineTo(x + w * 0.5, topY - 12 - bob);
-    ctx.lineTo(x + w * 0.72, topY - 4 - bob);
+    if (inverted) {
+      const baseY = topY + h + 4 + bob;
+      ctx.moveTo(x + w * 0.28, baseY);
+      ctx.lineTo(x + w * 0.5, baseY + 8);
+      ctx.lineTo(x + w * 0.72, baseY);
+    } else {
+      ctx.moveTo(x + w * 0.28, topY - 4 - bob);
+      ctx.lineTo(x + w * 0.5, topY - 12 - bob);
+      ctx.lineTo(x + w * 0.72, topY - 4 - bob);
+    }
     ctx.stroke();
     ctx.restore();
   }
