@@ -2054,6 +2054,113 @@ export class CyberAudioEngine {
     osc.stop(now + 0.09);
   }
 
+  /**
+   * 5.0-second synced procedural cinematic soundscape for Level 10's opening:
+   * 0.0–1.5s rising critical stellar rumble -> 1.5s supernova explosion boom & plasma roar ->
+   * 2.7–4.2s deep gravitational collapse implosion sweep -> 4.2–5.0s singularity ignition hum.
+   */
+  playSupernovaIntro(): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+
+    // 1. Rising critical stellar drone (0.0 -> 1.48 s)
+    const riseOsc = ctx.createOscillator();
+    const riseGain = ctx.createGain();
+    riseOsc.type = 'sawtooth';
+    riseOsc.frequency.setValueAtTime(68, now);
+    riseOsc.frequency.exponentialRampToValueAtTime(240, now + 1.42);
+    const riseFilter = ctx.createBiquadFilter();
+    riseFilter.type = 'lowpass';
+    riseFilter.frequency.setValueAtTime(220, now);
+    riseFilter.frequency.exponentialRampToValueAtTime(1800, now + 1.42);
+    riseGain.gain.setValueAtTime(0.001, now);
+    riseGain.gain.linearRampToValueAtTime(0.24, now + 1.35);
+    riseGain.gain.exponentialRampToValueAtTime(0.001, now + 1.52);
+    riseOsc.connect(riseFilter);
+    riseFilter.connect(riseGain);
+    riseGain.connect(sfxBus);
+    riseOsc.start(now);
+    riseOsc.stop(now + 1.55);
+
+    // 2. Supernova sub-boom detonation at t = 1.55 s
+    const boomT = now + 1.55;
+    const subOsc = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(155, boomT);
+    subOsc.frequency.exponentialRampToValueAtTime(28, boomT + 1.05);
+    subGain.gain.setValueAtTime(0.001, boomT);
+    subGain.gain.linearRampToValueAtTime(0.45, boomT + 0.025);
+    subGain.gain.exponentialRampToValueAtTime(0.001, boomT + 1.15);
+    subOsc.connect(subGain);
+    subGain.connect(sfxBus);
+    subOsc.start(boomT);
+    subOsc.stop(boomT + 1.18);
+
+    // 2b. Supernova broadband plasma blast roar
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const nFilter = ctx.createBiquadFilter();
+      nFilter.type = 'bandpass';
+      nFilter.frequency.setValueAtTime(1400, boomT);
+      nFilter.frequency.exponentialRampToValueAtTime(180, boomT + 1.2);
+      nFilter.Q.value = 0.8;
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.001, boomT);
+      nGain.gain.linearRampToValueAtTime(0.36, boomT + 0.03);
+      nGain.gain.exponentialRampToValueAtTime(0.001, boomT + 1.25);
+      noise.connect(nFilter);
+      nFilter.connect(nGain);
+      nGain.connect(sfxBus);
+      noise.start(boomT);
+      noise.stop(boomT + 1.28);
+    }
+
+    // 3. Gravitational collapse suction sweep (2.75 -> 4.25 s)
+    const suckT = now + 2.75;
+    const suckOsc = ctx.createOscillator();
+    const suckFilter = ctx.createBiquadFilter();
+    const suckGain = ctx.createGain();
+    suckOsc.type = 'triangle';
+    suckOsc.frequency.setValueAtTime(420, suckT);
+    suckOsc.frequency.exponentialRampToValueAtTime(44, suckT + 1.35);
+    suckFilter.type = 'lowpass';
+    suckFilter.frequency.setValueAtTime(2200, suckT);
+    suckFilter.frequency.exponentialRampToValueAtTime(160, suckT + 1.35);
+    suckGain.gain.setValueAtTime(0.001, suckT);
+    suckGain.gain.linearRampToValueAtTime(0.28, suckT + 0.9);
+    suckGain.gain.exponentialRampToValueAtTime(0.001, suckT + 1.45);
+    suckOsc.connect(suckFilter);
+    suckFilter.connect(suckGain);
+    suckGain.connect(sfxBus);
+    suckOsc.start(suckT);
+    suckOsc.stop(suckT + 1.48);
+
+    // 4. Event Horizon singularity ignition chord (4.15 -> 5.0 s)
+    const ignT = now + 4.15;
+    [49, 56, 61, 68].forEach((m) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(midiToFreq(m), ignT);
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(400, ignT);
+      flt.frequency.exponentialRampToValueAtTime(1600, ignT + 0.75);
+      g.gain.setValueAtTime(0.001, ignT);
+      g.gain.linearRampToValueAtTime(0.09, ignT + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.001, ignT + 0.88);
+      o.connect(flt);
+      flt.connect(g);
+      g.connect(sfxBus);
+      o.start(ignT);
+      o.stop(ignT + 0.9);
+    });
+  }
+
   playCheckpoint(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxBus) return;

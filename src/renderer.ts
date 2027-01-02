@@ -38,6 +38,8 @@ export interface RenderFrameInput {
   cameraTiltRad?: number;
   /** True when player is inside an EMP no-booster dead zone */
   empActive?: boolean;
+  /** -1 when inactive; 0..1 during Level 10's 5-second supernova-to-black-hole opening cinematic */
+  introProgress?: number;
 }
 
 export class GameRenderer {
@@ -111,6 +113,8 @@ export class GameRenderer {
     const isTriad = worldTheme === 'triad-overdrive';
     const isOrbMatrix = worldTheme === 'orb-matrix';
     const isEventHorizon = worldTheme === 'event-horizon';
+    const introProgress = frame.introProgress ?? -1;
+    const isIntro = introProgress >= 0 && introProgress < 1;
     const activeModeSeg = (() => {
       const segs = frame.level.modeSegments;
       if (!segs || segs.length === 0) return null;
@@ -149,6 +153,29 @@ export class GameRenderer {
     }
     ctx.translate(frame.shakeX, frame.shakeY);
 
+    const ceilingHeightPx = frame.level.flightConfig?.ceilingHeightPx;
+    const playerScreenX = frame.player.x - frame.cameraX;
+    const bhScreenX = Math.max(28, Math.min(92, playerScreenX * 0.32));
+    const bhScreenY = groundY - (ceilingHeightPx ?? 420) * 0.5;
+
+    // Count blocks actively being devoured by the black hole for a live hunger flare on its photon ring
+    let bhFeedingPulse = 0;
+    if (isEventHorizon && !isIntro && frame.rewindMode === 'none') {
+      const eatDist = Math.max(95, playerScreenX - bhScreenX + 18);
+      for (const obs of frame.level.obstacles) {
+        if (obs.type !== 'block') continue;
+        if (obs.x + obs.w < frame.player.x - 4 - eatDist - 40) continue;
+        if (obs.x > frame.player.x) break;
+        const distBehind = frame.player.x - 4 - (obs.x + obs.w);
+        if (distBehind > 0 && distBehind < eatDist) {
+          const p = distBehind / eatDist;
+          if (p > 0.45) {
+            bhFeedingPulse = Math.max(bhFeedingPulse, Math.sin(((p - 0.45) / 0.55) * Math.PI));
+          }
+        }
+      }
+    }
+
     // 1. Sky gradient + stars/embers/aurora/gravity-filaments/black-hole + beat-reactive horizon motif
     if (isSolarForge) {
       this.drawSolarForgeSky(ctx, width, height, groundY, frame);
@@ -161,7 +188,7 @@ export class GameRenderer {
     } else if (isOrbMatrix) {
       this.drawStarCoronaSky(ctx, width, height, groundY, frame);
     } else if (isEventHorizon) {
-      this.drawEventHorizonSky(ctx, width, height, groundY, frame);
+      this.drawEventHorizonSky(ctx, width, height, groundY, frame, isIntro);
     } else {
       this.drawSky(ctx, width, height, groundY, frame);
     }
@@ -184,7 +211,6 @@ export class GameRenderer {
     }
 
     // 3. Perspective ground floor (+ riveted overhead ceiling rail in flight mode / flight segments)
-    const ceilingHeightPx = frame.level.flightConfig?.ceilingHeightPx;
     const lethalBounds = Boolean(hasFlightCorridor && frame.level.flightConfig?.lethalBounds);
     const lethalStartWorldX = firstFlightSeg
       ? (firstFlightSeg.lethalBoundsStartX ?? firstFlightSeg.startX)
@@ -293,7 +319,22 @@ export class GameRenderer {
       frame.beatPulse,
       worldTheme,
       ceilingHeightPx,
+      isEventHorizon && !isIntro && frame.rewindMode === 'none'
+        ? { playerX: frame.player.x, bhScreenX, bhScreenY }
+        : undefined,
     );
+    if (isEventHorizon && !isIntro) {
+      this.drawChasingBlackHole(
+        ctx,
+        bhScreenX,
+        bhScreenY,
+        Math.min(width, height) * 0.088,
+        frame.time,
+        frame.beatPulse,
+        bhFeedingPulse,
+        frame.zone,
+      );
+    }
     if (fuelCells && fuelCells.length > 0) {
       this.drawFuelCells(ctx, fuelCells, frame.cameraX, groundY, frame.cameraYOffset, frame.time, frame.beatPulse);
     }
@@ -353,6 +394,22 @@ export class GameRenderer {
     }
 
     ctx.restore();
+
+    // 5b. Level 10 5-second procedural Supernova -> Black Hole opening cinematic
+    if (isEventHorizon && isIntro) {
+      this.drawSupernovaIntro(
+        ctx,
+        width,
+        height,
+        groundY,
+        ceilingHeightPx ?? 484,
+        bhScreenX,
+        bhScreenY,
+        introProgress,
+        frame.time,
+        frame.zone,
+      );
+    }
 
     // 6a. Cockpit artificial-horizon pitch ticks when camera is rocking in a Gravity Tide zone
     if (Math.abs(cameraTiltRad) > 0.015) {
@@ -2133,8 +2190,8 @@ export class GameRenderer {
 
   /**
    * Level 10 Event Horizon black-hole singularity sky:
-   * Pitch-black event horizon core ringed by a blazing gold-violet-cyan relativistic photon ring,
-   * tilted spinning accretion disk passing behind & in front of the singularity, and lensed star streaks.
+   * Overscanned relativistic space gradient, lensed starfield, and deep cosmic nebula glow
+   * (the active singularity itself sweeps to the left behind the player after the 5 s supernova intro).
    */
   private drawEventHorizonSky(
     ctx: CanvasRenderingContext2D,
@@ -2142,6 +2199,7 @@ export class GameRenderer {
     h: number,
     groundY: number,
     frame: RenderFrameInput,
+    isIntro = false,
   ): void {
     const overscan = Math.max(w, h) * 0.65;
     const grad = ctx.createLinearGradient(0, -overscan * 0.5, 0, groundY + overscan * 0.3);
@@ -2151,20 +2209,12 @@ export class GameRenderer {
     ctx.fillStyle = grad;
     ctx.fillRect(-overscan, -overscan, w + overscan * 2, h + overscan * 2);
 
-    // Gravitational-lensed starfield curving subtly around the singularity
-    const bhX = w * 0.64;
-    const bhY = groundY - Math.min(260, groundY * 0.44);
-    const bhR = Math.min(w, h) * 0.13 + frame.beatPulse * 5;
+    // Gravitational-lensed starfield
     const starScroll = frame.cameraX * 0.025;
-
     ctx.save();
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 72; i++) {
       const sx = (((i * 211 + 43 - starScroll) % (w + 300)) + (w + 300)) % (w + 300) - 150;
       const sy = ((i * 109 + 19) % Math.max(220, groundY + 120)) - 60;
-      const dx = sx - bhX;
-      const dy = sy - bhY;
-      const d = Math.hypot(dx, dy);
-      if (d < bhR * 1.15) continue;
       const alpha = 0.3 + (i % 4) * 0.16;
       ctx.fillStyle = i % 5 === 0 ? `${frame.zone.accent}` : `rgba(225, 236, 255, ${alpha.toFixed(2)})`;
       ctx.globalAlpha = alpha;
@@ -2173,72 +2223,391 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    // Relativistic outer gravitational-lensing halo
-    const haloGrad = ctx.createRadialGradient(bhX, bhY, bhR * 0.85, bhX, bhY, bhR * 3.4);
-    haloGrad.addColorStop(0, `${frame.zone.accent}aa`);
-    haloGrad.addColorStop(0.28, `${frame.zone.accentSecondary}55`);
-    haloGrad.addColorStop(0.62, 'rgba(88, 28, 135, 0.16)');
+    // Subtle cosmic accretion nebula wash across the mid-horizon
+    if (!isIntro) {
+      const nebX = w * 0.52;
+      const nebY = groundY * 0.48;
+      const nebGrad = ctx.createRadialGradient(nebX, nebY, 16, nebX, nebY, w * 0.48);
+      nebGrad.addColorStop(0, `${frame.zone.accent}1f`);
+      nebGrad.addColorStop(0.45, `${frame.zone.accentSecondary}14`);
+      nebGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = nebGrad;
+      ctx.fillRect(0, 0, w, groundY);
+    }
+  }
+
+  /**
+   * The hungry chasing Event Horizon Black Hole trailing behind the player on the left side of the
+   * viewport during Level 10 — flares brightly whenever it devours a passed obstacle block!
+   */
+  private drawChasingBlackHole(
+    ctx: CanvasRenderingContext2D,
+    bhX: number,
+    bhY: number,
+    baseRadius: number,
+    time: number,
+    beatPulse: number,
+    feedingPulse: number,
+    zone: ZoneTheme,
+  ): void {
+    const bhR = Math.max(32, Math.min(72, baseRadius)) + beatPulse * 3.5 + feedingPulse * 8;
+
+    ctx.save();
+
+    // Relativistic gravitational suction halo (flares golden-violet when eating a block!)
+    const haloGrad = ctx.createRadialGradient(bhX, bhY, bhR * 0.8, bhX, bhY, bhR * (3.1 + feedingPulse * 0.7));
+    haloGrad.addColorStop(0, feedingPulse > 0.1 ? 'rgba(255, 224, 130, 0.82)' : `${zone.accent}99`);
+    haloGrad.addColorStop(0.32, `${zone.accentSecondary}55`);
+    haloGrad.addColorStop(0.66, 'rgba(88, 28, 135, 0.2)');
     haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = haloGrad;
     ctx.beginPath();
-    ctx.arc(bhX, bhY, bhR * 3.4, 0, Math.PI * 2);
+    ctx.arc(bhX, bhY, bhR * (3.1 + feedingPulse * 0.7), 0, Math.PI * 2);
     ctx.fill();
 
-    // Back half of tilted relativistic accretion disk (behind event horizon)
+    // Incoming spiral tidal suction filaments pulled leftward into the singularity
     ctx.save();
     ctx.translate(bhX, bhY);
-    ctx.rotate(-0.22);
+    for (let i = 0; i < 10; i++) {
+      const a0 = (i / 10) * Math.PI * 2 + time * 1.45;
+      const rOuter = bhR * (2.4 + (i % 3) * 0.35);
+      const rInner = bhR * 1.05;
+      ctx.strokeStyle = i % 2 === 0 ? `${zone.accent}66` : 'rgba(192, 132, 252, 0.5)';
+      ctx.lineWidth = 1.6 + feedingPulse * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a0) * rOuter, Math.sin(a0) * rOuter);
+      ctx.quadraticCurveTo(
+        Math.cos(a0 + 0.55) * (rOuter * 0.6),
+        Math.sin(a0 + 0.55) * (rOuter * 0.6),
+        Math.cos(a0 + 0.95) * rInner,
+        Math.sin(a0 + 0.95) * rInner,
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Back half of tilted relativistic accretion disk
+    ctx.save();
+    ctx.translate(bhX, bhY);
+    ctx.rotate(-0.28);
     for (let ring = 0; ring < 3; ring++) {
-      const rx = bhR * (2.05 + ring * 0.42);
-      const ry = bhR * (0.44 + ring * 0.12);
-      ctx.strokeStyle = ring === 0 ? '#fff3d6' : ring === 1 ? frame.zone.accent : frame.zone.accentSecondary;
-      ctx.lineWidth = ring === 0 ? 5.5 : ring === 1 ? 3.8 : 2.2;
-      ctx.globalAlpha = ring === 0 ? 0.85 : 0.62 - ring * 0.12;
+      const rx = bhR * (1.85 + ring * 0.38);
+      const ry = bhR * (0.48 + ring * 0.14);
+      ctx.strokeStyle = ring === 0 ? '#fff3d6' : ring === 1 ? zone.accent : zone.accentSecondary;
+      ctx.lineWidth = (ring === 0 ? 4.8 : ring === 1 ? 3.2 : 2) + feedingPulse * 1.8;
+      ctx.globalAlpha = ring === 0 ? 0.9 : 0.66 - ring * 0.12;
       ctx.shadowColor = ctx.strokeStyle;
-      ctx.shadowBlur = 18;
-      ctx.setLineDash([28 + ring * 10, 14]);
-      ctx.lineDashOffset = -frame.time * (52 - ring * 12);
+      ctx.shadowBlur = 16 + feedingPulse * 10;
+      ctx.setLineDash([22 + ring * 8, 12]);
+      ctx.lineDashOffset = -time * (68 - ring * 12);
       ctx.beginPath();
       ctx.ellipse(0, 0, rx, ry, 0, Math.PI, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
 
-    // Pitch-black Event Horizon singularity sphere + blazing photon ring
-    ctx.save();
+    // Pitch-black Event Horizon maw + blazing photon ring
     ctx.fillStyle = '#020106';
     ctx.beginPath();
     ctx.arc(bhX, bhY, bhR, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = '#fff5d6';
-    ctx.lineWidth = 3.2 + frame.beatPulse * 2;
-    ctx.shadowColor = frame.zone.accent;
-    ctx.shadowBlur = 24;
+    ctx.strokeStyle = feedingPulse > 0.25 ? '#ffffff' : '#fff5d6';
+    ctx.lineWidth = 3 + beatPulse * 1.8 + feedingPulse * 3;
+    ctx.shadowColor = feedingPulse > 0.25 ? '#ffbe0b' : zone.accent;
+    ctx.shadowBlur = 22 + feedingPulse * 18;
     ctx.beginPath();
     ctx.arc(bhX, bhY, bhR + 1.5, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.restore();
 
-    // Front glowing sweep of tilted accretion disk (passes IN FRONT of the black hole!)
+    // Feeding ripple ring expanding briefly whenever a block is gulped down
+    if (feedingPulse > 0.08) {
+      ctx.strokeStyle = `rgba(255, 190, 11, ${(feedingPulse * 0.78).toFixed(2)})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(bhX, bhY, bhR * (1.2 + (1 - feedingPulse) * 0.8), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Front glowing sweep of tilted accretion disk (passes IN FRONT of the event horizon!)
     ctx.save();
     ctx.translate(bhX, bhY);
-    ctx.rotate(-0.22);
+    ctx.rotate(-0.28);
     for (let ring = 0; ring < 3; ring++) {
-      const rx = bhR * (2.05 + ring * 0.42);
-      const ry = bhR * (0.44 + ring * 0.12);
-      ctx.strokeStyle = ring === 0 ? '#ffffff' : ring === 1 ? frame.zone.accent : frame.zone.accentSecondary;
-      ctx.lineWidth = ring === 0 ? 6.5 : ring === 1 ? 4.2 : 2.4;
-      ctx.globalAlpha = ring === 0 ? 0.92 : 0.72 - ring * 0.14;
-      ctx.shadowColor = frame.zone.accent;
-      ctx.shadowBlur = 20;
-      ctx.setLineDash([34 + ring * 8, 12]);
-      ctx.lineDashOffset = -frame.time * (58 - ring * 12);
+      const rx = bhR * (1.85 + ring * 0.38);
+      const ry = bhR * (0.48 + ring * 0.14);
+      ctx.strokeStyle = ring === 0 ? '#ffffff' : ring === 1 ? zone.accent : zone.accentSecondary;
+      ctx.lineWidth = (ring === 0 ? 5.6 : ring === 1 ? 3.6 : 2.2) + feedingPulse * 1.8;
+      ctx.globalAlpha = ring === 0 ? 0.94 : 0.74 - ring * 0.12;
+      ctx.shadowColor = zone.accent;
+      ctx.shadowBlur = 18 + feedingPulse * 10;
+      ctx.setLineDash([28 + ring * 8, 10]);
+      ctx.lineDashOffset = -time * (74 - ring * 12);
       ctx.beginPath();
       ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
       ctx.stroke();
     }
     ctx.restore();
+
+    ctx.restore();
+  }
+
+  /**
+   * 5.0-second procedural opening video for Level 10 (10 // EVENT HORIZON):
+   *   0.00–0.30 (0.0–1.5s): Blazing golden-crimson star destabilises & fractures
+   *   0.30–0.56 (1.5–2.8s): Violent core pinch -> blinding SUPERNOVA explosion + plasma debris + shockwaves
+   *   0.56–0.84 (2.8–4.2s): Gravitational implosion sucks supernova back in -> pitch-black Black Hole forms
+   *   0.84–1.00 (4.2–5.0s): Newly formed black hole sweeps behind player craft as letterbox lifts into live flight!
+   */
+  private drawSupernovaIntro(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    groundY: number,
+    ceilingHeightPx: number,
+    targetBhX: number,
+    targetBhY: number,
+    p: number,
+    time: number,
+    zone: ZoneTheme,
+  ): void {
+    const startCx = w * 0.56;
+    const startCy = groundY - ceilingHeightPx * 0.5;
+    const smoothstep = (a: number, b: number, v: number) => {
+      const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+
+    // Sweep black hole from centre-right into chasing position behind the craft during final 0.8s (0.84 -> 1.0)
+    const sweepT = smoothstep(0.84, 1.0, p);
+    const cx = startCx + (targetBhX - startCx) * sweepT;
+    const cy = startCy + (targetBhY - startCy) * sweepT;
+
+    // Slight dramatic veil darkening the level behind the cinematic (fades cleanly to 0 during final sweep)
+    const veilAlpha = (1 - sweepT) * 0.72;
+    ctx.save();
+    if (veilAlpha > 0.01) {
+      ctx.fillStyle = `rgba(4, 2, 10, ${veilAlpha.toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Subtle cinematic tremor peaking right around detonation (0.25 -> 0.48)
+    let tremor = 0;
+    if (p < 0.30) tremor = (p / 0.30) * 4.5;
+    else if (p < 0.54) tremor = (1 - (p - 0.30) / 0.24) * 14;
+    else if (p < 0.84) tremor = Math.sin(((p - 0.54) / 0.30) * Math.PI) * 3.5;
+    const jx = tremor > 0 ? Math.sin(time * 73) * tremor : 0;
+    const jy = tremor > 0 ? Math.cos(time * 61) * tremor : 0;
+    ctx.translate(jx, jy);
+
+    // ACT 1 (0.00 -> 0.33): Blazing star from Level 8/9 destabilising, fracturing & pinching into core collapse
+    if (p < 0.34) {
+      const act1 = Math.min(1, p / 0.30);
+      const pinch = p > 0.30 ? (p - 0.30) / 0.035 : 0;
+      const baseR = Math.min(w, h) * 0.145;
+      const starR = pinch > 0
+        ? Math.max(22, baseR * (1.28 - pinch * 0.96))
+        : baseR * (0.94 + act1 * 0.34 + Math.sin(time * (12 + act1 * 26)) * (0.04 + act1 * 0.05));
+
+      // Blazing unstable corona aura
+      const corona = ctx.createRadialGradient(cx, cy, starR * 0.3, cx, cy, starR * 3.4);
+      corona.addColorStop(0, '#ffffff');
+      corona.addColorStop(0.24, '#ffe57f');
+      corona.addColorStop(0.52, 'rgba(255, 110, 28, 0.52)');
+      corona.addColorStop(0.8, 'rgba(217, 38, 108, 0.18)');
+      corona.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = corona;
+      ctx.beginPath();
+      ctx.arc(cx, cy, starR * 3.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Wild rotating solar prominence flares
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(time * (0.6 + act1 * 2.4));
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const flareLen = starR * (1.55 + Math.sin(time * 9 + i * 1.7) * 0.35 + act1 * 0.55);
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 224, 130, 0.65)' : 'rgba(255, 92, 56, 0.55)';
+        ctx.lineWidth = 3 + act1 * 3;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * starR * 0.85, Math.sin(a) * starR * 0.85);
+        ctx.lineTo(Math.cos(a) * flareLen, Math.sin(a) * flareLen);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Photosphere core
+      const coreGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, starR);
+      coreGrad.addColorStop(0, '#ffffff');
+      coreGrad.addColorStop(0.58, '#ffd166');
+      coreGrad.addColorStop(0.88, '#ff5c1b');
+      coreGrad.addColorStop(1, '#c9184a');
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, starR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glowing white-violet fracture cracks splitting across the dying star
+      if (act1 > 0.25) {
+        const crackAlpha = Math.min(1, (act1 - 0.25) / 0.7);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${crackAlpha.toFixed(2)})`;
+        ctx.shadowColor = '#c084fc';
+        ctx.shadowBlur = 16;
+        ctx.lineWidth = 2.5 + crackAlpha * 2.5;
+        for (let c = 0; c < 8; c++) {
+          const a = (c / 8) * Math.PI * 2 + 0.35;
+          const len = starR * (0.4 + crackAlpha * 0.62);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a + 0.14) * len * 0.55, Math.sin(a + 0.14) * len * 0.55);
+          ctx.lineTo(Math.cos(a - 0.08) * len, Math.sin(a - 0.08) * len);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // ACT 2 (0.33 -> 0.62): BLINDING SUPERNOVA DETONATION — expanding blast waves + radial plasma shards!
+    if (p >= 0.33 && p < 0.76) {
+      const blastT = Math.min(1, (p - 0.33) / 0.34);
+      const maxR = Math.hypot(w, h) * 0.85;
+
+      // Expanding glowing fireball cloud (fades as implosion pulls it back in)
+      const cloudFade = p < 0.56 ? 1 - blastT * 0.35 : Math.max(0, 1 - (p - 0.56) / 0.18);
+      const cloudR = 45 + blastT * maxR * 0.62;
+      const blastGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, cloudR);
+      blastGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * cloudFade).toFixed(3)})`);
+      blastGrad.addColorStop(0.22, `rgba(255, 214, 102, ${(0.8 * cloudFade).toFixed(3)})`);
+      blastGrad.addColorStop(0.5, `rgba(255, 65, 130, ${(0.45 * cloudFade).toFixed(3)})`);
+      blastGrad.addColorStop(0.78, `rgba(138, 43, 226, ${(0.22 * cloudFade).toFixed(3)})`);
+      blastGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = blastGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, cloudR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3 dramatic expanding shockwave rings
+      for (let r = 0; r < 3; r++) {
+        const ringT = Math.max(0, blastT - r * 0.08);
+        if (ringT <= 0) continue;
+        const ringR = ringT * maxR * (0.95 - r * 0.14);
+        const alpha = Math.max(0, (1 - ringT) * 0.9);
+        ctx.strokeStyle =
+          r === 0
+            ? `rgba(255, 255, 255, ${alpha.toFixed(2)})`
+            : r === 1
+              ? `rgba(255, 190, 11, ${alpha.toFixed(2)})`
+              : `rgba(192, 132, 252, ${alpha.toFixed(2)})`;
+        ctx.lineWidth = (1 - ringT) * (10 - r * 2) + 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // 48 Radial Star-Fire Debris Bolts: rocket OUTWARD during Supernova (0.33->0.56), then SPIRAL INWARD during Collapse (0.56->0.84)!
+    if (p >= 0.33 && p < 0.88) {
+      const outPhase = p < 0.56;
+      const tOut = smoothstep(0.33, 0.56, p);
+      const tIn = smoothstep(0.56, 0.85, p);
+      const maxSpan = Math.hypot(w, h) * 0.52;
+
+      ctx.save();
+      for (let i = 0; i < 48; i++) {
+        const baseA = (i / 48) * Math.PI * 2 + (i % 5) * 0.07;
+        const speedMul = 0.55 + ((i * 37) % 100) / 100;
+        const dist = outPhase
+          ? (24 + tOut * maxSpan * speedMul)
+          : Math.max(12, (24 + maxSpan * speedMul) * (1 - tIn * tIn));
+        const swirlA = outPhase ? baseA : baseA + tIn * (2.6 + (i % 3) * 0.55);
+        const px = cx + Math.cos(swirlA) * dist;
+        const py = cy + Math.sin(swirlA) * dist;
+        const tailLen = outPhase ? 26 * speedMul : 38 * (0.4 + tIn * 0.8);
+        const tailA = outPhase ? swirlA : swirlA - 0.35;
+        const tx = px - Math.cos(tailA) * tailLen;
+        const ty = py - Math.sin(tailA) * tailLen;
+
+        ctx.strokeStyle =
+          i % 3 === 0 ? '#fff3d6' : i % 3 === 1 ? '#ff9f1c' : '#c084fc';
+        ctx.lineWidth = i % 4 === 0 ? 3.2 : 2;
+        ctx.globalAlpha = outPhase ? 0.9 : Math.max(0, (1 - tIn * 0.85) * 0.92);
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // ACT 3 & ACT 4 (0.56 -> 1.00): Pitch-Black Singularity condenses, Accretion Disk ignites & sweeps behind the craft!
+    if (p >= 0.56) {
+      const formT = smoothstep(0.56, 0.82, p);
+      const startR = Math.min(w, h) * 0.125;
+      const endR = Math.min(w, h) * 0.088;
+      const curR = (startR * formT) * (1 - sweepT) + endR * sweepT;
+      this.drawChasingBlackHole(
+        ctx,
+        cx,
+        cy,
+        Math.max(12, curR),
+        time,
+        0.35 * (1 - sweepT),
+        Math.sin(formT * Math.PI) * 0.8,
+        zone,
+      );
+    }
+
+    // Peak white-gold blinding flash right at detonation (0.33 -> 0.44)
+    if (p >= 0.32 && p < 0.45) {
+      const flash = p < 0.355 ? (p - 0.32) / 0.035 : Math.max(0, 1 - (p - 0.355) / 0.095);
+      ctx.fillStyle = `rgba(255, 248, 224, ${(flash * 0.92).toFixed(3)})`;
+      ctx.fillRect(-30, -30, w + 60, h + 60);
+    }
+
+    ctx.restore();
+
+    // Cinema letterbox bars sliding smoothly off-screen during final sweep (0.84 -> 1.00)
+    const barH = Math.round(46 * (1 - sweepT));
+    if (barH > 1) {
+      ctx.save();
+      ctx.fillStyle = '#030108';
+      ctx.fillRect(0, 0, w, barH);
+      ctx.fillRect(0, h - barH, w, barH);
+      ctx.restore();
+    }
+
+    // Crisp cinematic story captions + subtle skip hint
+    const caption =
+      p < 0.30
+        ? 'STELLAR CORE CRITICAL'
+        : p < 0.56
+          ? 'SUPERNOVA DETONATION'
+          : p < 0.84
+            ? 'EVENT HORIZON FORMED'
+            : 'ESCAPE THE SINGULARITY';
+    const capAlpha = p > 0.94 ? Math.max(0, (1 - p) / 0.06) : 1;
+    if (capAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = capAlpha;
+      ctx.font = '800 18px "Cabinet Grotesk", Satoshi, sans-serif';
+      ctx.fillStyle = p >= 0.30 && p < 0.56 ? '#fff3b0' : '#eef4ff';
+      ctx.shadowColor = p >= 0.56 ? '#a855f7' : '#ff9f1c';
+      ctx.shadowBlur = 14;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(caption, w * 0.5, h - Math.max(24, barH * 0.5 + 34));
+
+      // Subtle bottom-right skip hint
+      ctx.shadowBlur = 0;
+      ctx.font = '700 11px Satoshi, sans-serif';
+      ctx.fillStyle = 'rgba(216, 228, 255, 0.65)';
+      ctx.textAlign = 'right';
+      ctx.fillText('PRESS S TO SKIP', w - 18, h - Math.max(18, barH * 0.5));
+      ctx.restore();
+    }
   }
 
   /** Shattered Dyson-ring collector pylons & floating debris silhouetted against the Event Horizon */
@@ -2881,6 +3250,7 @@ export class GameRenderer {
     beatPulse: number,
     worldTheme: WorldTheme = 'neon-circuit',
     ceilingHeightPx?: number,
+    blackHoleEat?: { playerX: number; bhScreenX: number; bhScreenY: number },
   ): void {
     const viewLeft = cameraX - 100;
     const viewRight = cameraX + this.width + 100;
@@ -2912,6 +3282,32 @@ export class GameRenderer {
           this.drawIceSpire(ctx, sx, topY, obs.w, obs.h, true, zone, beatPulse, isVoidPrism);
           break;
         case 'block':
+          if (blackHoleEat && obs.x + obs.w < blackHoleEat.playerX - 4) {
+            const eatDist = Math.max(95, (blackHoleEat.playerX - cameraX) - blackHoleEat.bhScreenX + 18);
+            const distBehind = blackHoleEat.playerX - 4 - (obs.x + obs.w);
+            const p = Math.min(1, Math.max(0, distBehind / eatDist));
+            if (p < 1) {
+              const rects = obs.flightMotion
+                ? getFlightSolidRects(obs, time, ceilingHeightPx ?? obs.h)
+                : [{ x: obs.x, y: obs.y, w: obs.w, h: obs.h }];
+              for (let ri = 0; ri < rects.length; ri++) {
+                this.drawBlockBeingEatenByBlackHole(
+                  ctx,
+                  rects[ri],
+                  cameraX,
+                  groundY,
+                  cameraYOffset,
+                  blackHoleEat.bhScreenX,
+                  blackHoleEat.bhScreenY,
+                  p,
+                  obs.id * 7 + ri,
+                  time,
+                  zone,
+                );
+              }
+            }
+            break;
+          }
           if (obs.flightMotion) {
             this.drawMovingFlightObstacle(
               ctx,
@@ -2947,6 +3343,99 @@ export class GameRenderer {
           break;
       }
     }
+  }
+
+  /**
+   * Level 10 Event Horizon visual spectacle: every obstacle block passed behind the player tears loose,
+   * spirals into the chasing black hole, spaghettifies along the tidal pull vector, glows white-gold/violet,
+   * and shreds glowing plasma fragments directly into the singularity maw!
+   */
+  private drawBlockBeingEatenByBlackHole(
+    ctx: CanvasRenderingContext2D,
+    r: { x: number; y: number; w: number; h: number },
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    bhX: number,
+    bhY: number,
+    p: number,
+    seed: number,
+    time: number,
+    zone: ZoneTheme,
+  ): void {
+    const origCx = r.x - cameraX + r.w * 0.5;
+    const origCy = groundY - (r.y - cameraYOffset) - r.h * 0.5;
+
+    // Accelerating gravitational spiral trajectory straight into the Event Horizon:
+    // linger visibly in the open gap behind the craft, then whip violently into the maw!
+    const ease = Math.pow(p, 1.75);
+    const curX = origCx + (bhX - origCx) * ease;
+    const swirlDir = origCy < bhY ? -1 : 1;
+    const swirlOffset = Math.sin(p * Math.PI) * 38 * swirlDir;
+    const curY = origCy + (bhY - origCy) * ease + swirlOffset;
+    const pullAngle = Math.atan2(bhY - curY, bhX - curX);
+
+    ctx.save();
+
+    // 1. Curved luminous plasma suction streams ripping off the block straight into the black hole
+    ctx.strokeStyle = p > 0.45 ? 'rgba(255, 190, 11, 0.85)' : 'rgba(192, 132, 252, 0.78)';
+    ctx.lineWidth = Math.max(1.4, 3.4 * (1 - p * 0.55));
+    ctx.shadowColor = '#ffbe0b';
+    ctx.shadowBlur = 12;
+    for (let s = -1; s <= 1; s++) {
+      const startOffY = s * Math.min(36, r.h * 0.28) * (1 - p * 0.7);
+      ctx.beginPath();
+      ctx.moveTo(curX, curY + startOffY);
+      const midX = (curX + bhX) * 0.5;
+      const midY = (curY + startOffY + bhY) * 0.5 + s * 20 * (1 - p);
+      ctx.quadraticCurveTo(midX, midY, bhX, bhY);
+      ctx.stroke();
+    }
+
+    // 2. Shredded glowing debris chunks accelerating ahead of the block into the singularity
+    ctx.shadowBlur = 10;
+    for (let k = 0; k < 6; k++) {
+      const kp = Math.min(0.98, p + 0.065 * (k + 1));
+      const ke = Math.pow(kp, 1.6);
+      const sx = origCx + (bhX - origCx) * ke + Math.sin(seed + k * 2.3 + time * 9) * 12 * (1 - kp);
+      const sy = origCy + (bhY - origCy) * ke + Math.sin(kp * Math.PI) * 30 * swirlDir + (k - 2.5) * 9 * (1 - kp);
+      const sz = Math.max(3, (9.5 - k * 1.0) * (1 - kp * 0.65));
+      ctx.fillStyle = k % 2 === 0 ? '#ffd166' : '#d8b4fe';
+      ctx.fillRect(sx - sz * 0.5, sy - sz * 0.5, sz, sz);
+    }
+
+    // 3. Spaghettified, tilting, shrinking block body being torn loose & devoured!
+    // Hold near full visibility through the first 35% of pull, then stretch & collapse into the maw.
+    const shrink = p < 0.35
+      ? 1 - p * 0.18
+      : Math.pow(Math.max(0.01, 1 - (p - 0.35) / 0.65), 1.15) * 0.937;
+    const stretch = 1 + p * 1.75;
+    const squeeze = Math.max(0.24, 1 - p * 0.68);
+    const spinSign = seed % 2 === 0 ? 1 : -1;
+
+    ctx.translate(curX, curY);
+    ctx.rotate(pullAngle);
+    ctx.scale(shrink * stretch, shrink * squeeze);
+    ctx.rotate(-pullAngle + p * 2.6 * spinSign);
+
+    const bw = r.w;
+    const bh = r.h;
+    const grad = ctx.createLinearGradient(-bw * 0.5, -bh * 0.5, bw * 0.5, bh * 0.5);
+    grad.addColorStop(0, p > 0.35 ? '#4c1d95' : '#1e1b4b');
+    grad.addColorStop(1, p > 0.35 ? '#9a3412' : '#0f172a');
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = p > 0.5 ? '#fff3b0' : p > 0.2 ? '#ffbe0b' : zone.accent;
+    ctx.lineWidth = 2.8;
+    ctx.shadowColor = p > 0.35 ? '#ffbe0b' : '#c084fc';
+    ctx.shadowBlur = 16;
+    ctx.globalAlpha = Math.max(0.25, 1 - p * 0.62);
+
+    ctx.beginPath();
+    ctx.roundRect(-bw * 0.5, -bh * 0.5, bw, bh, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
   }
 
   private drawSpike(

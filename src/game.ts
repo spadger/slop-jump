@@ -64,6 +64,7 @@ const REWIND_BASE_SPEED = 2800; // px/sec fast scroll-back speed (~6.7x forward 
 const MAX_REWIND_SECONDS = 4.0;
 const CHECKPOINT_HOLD_SECONDS = 1.0;
 const FINISH_ANIM_SECONDS = 2.35;
+const SUPERNOVA_INTRO_SECONDS = 5.0; // Level 10 5-second star supernova -> black hole opening video
 const GRAVITY_FLIP_SPIN_RAD = Math.PI * 3; // 540 degrees (1.5 full turns)
 const GRAVITY_FLIP_SPIN_SECONDS = 0.25; // 250 ms spin duration
 
@@ -112,6 +113,7 @@ export class PulseVectorGame {
   private fuelRefillFlashTimer = 0;
   private extraLifeAwarded = false;
   private cameraTiltRad = 0;
+  private introTimer = 0;
   private hudFuelFillEl: HTMLElement | null = null;
   private hudFuelPctEl: HTMLElement | null = null;
 
@@ -542,8 +544,17 @@ export class PulseVectorGame {
           return;
         }
 
+        if (e.code === 'KeyS' && !e.repeat && this.screen === 'intro') {
+          e.preventDefault();
+          this.finishIntroAndStartPlaying();
+          return;
+        }
+
         if (e.code === 'Escape' || e.code === 'KeyP') {
-          if (this.screen === 'playing') {
+          if (this.screen === 'intro') {
+            e.preventDefault();
+            this.returnToWelcome();
+          } else if (this.screen === 'playing') {
             e.preventDefault();
             this.pauseGame();
           } else if (this.screen === 'paused') {
@@ -858,6 +869,7 @@ export class PulseVectorGame {
     this.fuelRefillFlashTimer = 0;
     this.extraLifeAwarded = false;
     this.cameraTiltRad = 0;
+    this.introTimer = 0;
     this.respawnTimer = 0;
     this.rewindPhase = 'none';
     this.rewindDuration = 0;
@@ -882,12 +894,25 @@ export class PulseVectorGame {
     this.save.attempts[levelId] = (this.save.attempts[levelId] ?? 0) + 1;
     persistSaveData(this.save);
 
-    this.screen = 'playing';
     this.welcomeScreenEl.classList.add('hidden');
     this.pauseScreenEl.classList.add('hidden');
     this.victoryScreenEl.classList.add('hidden');
-    this.hudEl.classList.remove('hidden');
     this.syncClimbTouchControls();
+
+    // Level 10 opens with a 5.0-second procedural supernova -> black hole formation cinematic
+    if (this.level.worldTheme === 'event-horizon') {
+      this.screen = 'intro';
+      this.introTimer = 0;
+      this.hudEl.classList.add('hidden');
+      this.setupHudForLevel();
+      this.updateHud();
+      this.audio.stopMusic();
+      this.audio.playSupernovaIntro();
+      return;
+    }
+
+    this.screen = 'playing';
+    this.hudEl.classList.remove('hidden');
 
     if (this.level.mode === 'climb') {
       const isStellar = this.level.worldTheme === 'stellar-pull';
@@ -908,13 +933,6 @@ export class PulseVectorGame {
         'info',
         2.4,
       );
-    } else if (this.level.worldTheme === 'event-horizon') {
-      this.showToast(
-        'EVENT HORIZON',
-        'Watch gravity shifts, EMP dead zones & collect 3 shards for +1 life',
-        'info',
-        2.6,
-      );
     }
 
     this.setupHudForLevel();
@@ -924,6 +942,30 @@ export class PulseVectorGame {
       0,
       this.getZoneStartBars(),
       this.level.musicTrack ?? 'neon-circuit',
+    );
+  }
+
+  private finishIntroAndStartPlaying(): void {
+    if (this.screen !== 'intro') return;
+    this.introTimer = 0;
+    this.screen = 'playing';
+    this.player = this.createFreshPlayer(0);
+    this.cameraX = -this.getPlayerLeadOffset();
+    this.hudEl.classList.remove('hidden');
+    this.syncClimbTouchControls();
+    this.setupHudForLevel();
+    this.updateHud();
+    this.showToast(
+      'EVENT HORIZON',
+      'Outrun the black hole · Watch gravity, EMP zones & collect 3 shards',
+      'info',
+      2.6,
+    );
+    this.audio.startMusic(
+      this.level.bpm,
+      0,
+      this.getZoneStartBars(),
+      this.level.musicTrack ?? 'event-horizon',
     );
   }
 
@@ -1589,6 +1631,18 @@ export class PulseVectorGame {
     }
 
     if (this.screen === 'paused') {
+      return;
+    }
+
+    // 5-second Level 10 supernova -> black hole opening video before flight engages
+    if (this.screen === 'intro') {
+      this.introTimer += dt;
+      const spawnY = this.getFlightConfig().spawnY;
+      this.player.y = spawnY + Math.sin(this.introTimer * 3.5) * 5;
+      this.particles.update(dt);
+      if (this.introTimer >= SUPERNOVA_INTRO_SECONDS) {
+        this.finishIntroAndStartPlaying();
+      }
       return;
     }
 
@@ -2726,6 +2780,7 @@ export class PulseVectorGame {
       finishProgress: this.screen === 'finishing' ? Math.min(1, this.finishTimer / FINISH_ANIM_SECONDS) : 0,
       cameraTiltRad: this.cameraTiltRad,
       empActive: this.screen === 'playing' && Boolean(this.getActiveNoBoosterZoneAtX(this.player.x)),
+      introProgress: this.screen === 'intro' ? Math.min(1, this.introTimer / SUPERNOVA_INTRO_SECONDS) : -1,
     });
   }
 
@@ -2806,6 +2861,9 @@ export class PulseVectorGame {
       const payload = {
         coords: 'origin at level start ground surface; +x right, +y up above ground (px)',
         screen: this.screen,
+        ...(this.screen === 'intro'
+          ? { introProgress: Number(Math.min(1, this.introTimer / SUPERNOVA_INTRO_SECONDS).toFixed(3)) }
+          : {}),
         level: {
           id: this.level.id,
           name: this.level.name,

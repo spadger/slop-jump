@@ -1,4 +1,4 @@
-export type GameScreen = 'welcome' | 'playing' | 'paused' | 'respawning' | 'finishing' | 'victory';
+export type GameScreen = 'welcome' | 'intro' | 'playing' | 'paused' | 'respawning' | 'finishing' | 'victory';
 
 export type LevelMode = 'runner' | 'flight' | 'climb';
 
