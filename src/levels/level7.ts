@@ -343,7 +343,7 @@ function buildLevel7(): LevelDefinition {
     flightConfig: FLIGHT_CONFIG,
     modeSegments,
     gravityBoundaries,
-    fuelRequired: 3,
+    fuelConfig: { totalBurnTanks: 1.75, cellRefill: 0.34 },
     fuelCells: [
       { id: 1, x: 29312, y: 334, collected: false },
       { id: 2, x: 33688, y: 150, collected: false },

@@ -101,6 +101,15 @@ export class PulseVectorGame {
   private respawnTimer = 0;
   private pendingFullReset = false;
 
+  // Depleting fuel tank state (horizontally scrolling flight levels)
+  private fuel = 1.0;
+  private rewindStartFuel = 1.0;
+  private rewindTargetFuel = 1.0;
+  private lowFuelWarned = false;
+  private fuelRefillFlashTimer = 0;
+  private hudFuelFillEl: HTMLElement | null = null;
+  private hudFuelPctEl: HTMLElement | null = null;
+
   // Fast scroll-back rewind state (no journey history recorded — direct smooth scroll)
   private rewindPhase: RewindPhase = 'none';
   private rewindStartX = 0;
@@ -284,7 +293,8 @@ export class PulseVectorGame {
         : undefined,
       modeSegments: def.modeSegments ? def.modeSegments.map((s) => ({ ...s })) : undefined,
       fuelCells: def.fuelCells ? def.fuelCells.map((f) => ({ ...f, collected: false })) : undefined,
-      checkpoints: def.checkpoints.map((c) => ({ ...c, activated: false })),
+      fuelConfig: def.fuelConfig ? { ...def.fuelConfig } : undefined,
+      checkpoints: def.checkpoints.map((c) => ({ ...c, activated: false, savedFuel: undefined })),
       zones: def.zones.map((z) => ({ ...z })),
       obstacles: def.obstacles.map((o) => ({
         ...o,
@@ -803,6 +813,11 @@ export class PulseVectorGame {
     this.lives = this.level.maxLives;
     this.activeCheckpointIndex = -1;
     this.pendingFullReset = false;
+    this.fuel = 1.0;
+    this.rewindStartFuel = 1.0;
+    this.rewindTargetFuel = 1.0;
+    this.lowFuelWarned = false;
+    this.fuelRefillFlashTimer = 0;
     this.respawnTimer = 0;
     this.rewindPhase = 'none';
     this.rewindDuration = 0;
@@ -878,8 +893,42 @@ export class PulseVectorGame {
       this.appendCheckpointHudMarker(cp);
     }
 
-    this.renderFuelHud();
+    this.setupFuelHud();
+    this.updateFuelHud();
     this.renderLifePips();
+  }
+
+  private hasFuelSystem(): boolean {
+    return Boolean(this.level.fuelCells && this.level.fuelCells.length > 0);
+  }
+
+  private getFlightDurationSeconds(): number {
+    const segs = this.level.modeSegments;
+    if (segs && segs.length > 0) {
+      let flightPx = 0;
+      for (let i = 0; i < segs.length; i++) {
+        if (segs[i].mode !== 'flight') continue;
+        const endX = i + 1 < segs.length ? segs[i + 1].startX : this.level.lengthPx;
+        flightPx += Math.max(0, endX - segs[i].startX);
+      }
+      if (flightPx > 0) return flightPx / this.level.speed;
+    }
+    return this.level.durationSeconds;
+  }
+
+  private getFuelDrainPerSecond(): number {
+    const totalBurn = this.level.fuelConfig?.totalBurnTanks ?? 1.75;
+    return totalBurn / Math.max(1, this.getFlightDurationSeconds());
+  }
+
+  private getFuelCellRefill(): number {
+    return this.level.fuelConfig?.cellRefill ?? 0.34;
+  }
+
+  private getCheckpointSavedFuel(cpIndex: number): number {
+    if (cpIndex < 0) return 1.0;
+    const saved = this.level.checkpoints[cpIndex]?.savedFuel;
+    return saved !== undefined ? Math.max(0, Math.min(1, saved)) : 1.0;
   }
 
   private getCollectedFuelCount(): number {
@@ -892,34 +941,39 @@ export class PulseVectorGame {
     return count;
   }
 
-  private renderFuelHud(): void {
-    const cells = this.level.fuelCells;
-    const req = this.level.fuelRequired ?? 0;
-    if (!cells || cells.length === 0 || req <= 0) {
+  private setupFuelHud(): void {
+    if (!this.hasFuelSystem()) {
       this.hudFuelEl.classList.add('hidden');
       this.hudFuelEl.innerHTML = '';
+      this.hudFuelFillEl = null;
+      this.hudFuelPctEl = null;
       return;
     }
 
-    const collected = this.getCollectedFuelCount();
-    const ready = collected >= req;
-    this.hudFuelEl.classList.remove('hidden');
-    this.hudFuelEl.classList.toggle('ready', ready);
-    this.hudFuelEl.innerHTML = '';
+    this.hudFuelEl.innerHTML =
+      '<span class="hud-fuel-tag">FUEL</span>' +
+      '<div class="hud-fuel-bar"><div class="hud-fuel-fill"></div></div>' +
+      '<span class="hud-fuel-pct">100%</span>';
+    this.hudFuelFillEl = this.hudFuelEl.querySelector('.hud-fuel-fill');
+    this.hudFuelPctEl = this.hudFuelEl.querySelector('.hud-fuel-pct');
+  }
 
-    const pipsWrap = document.createElement('span');
-    pipsWrap.className = 'hud-fuel-cells';
-    for (let i = 0; i < cells.length; i++) {
-      const pip = document.createElement('span');
-      pip.className = `fuel-cell-pip${i < req ? ' required-slot' : ''}${i < collected ? ' collected' : ''}`;
-      pipsWrap.appendChild(pip);
+  private updateFuelHud(): void {
+    const showFuel = this.hasFuelSystem() && this.getActiveModeAtX(this.player.x) === 'flight';
+    if (!showFuel || !this.hudFuelFillEl || !this.hudFuelPctEl) {
+      this.hudFuelEl.classList.add('hidden');
+      return;
     }
-    this.hudFuelEl.appendChild(pipsWrap);
 
-    const label = document.createElement('span');
-    label.className = 'hud-fuel-label';
-    label.textContent = `${collected}/${req} FUEL`;
-    this.hudFuelEl.appendChild(label);
+    const clamped = Math.max(0, Math.min(1, this.fuel));
+    const pct = Math.round(clamped * 100);
+    this.hudFuelEl.classList.remove('hidden');
+    this.hudFuelEl.classList.toggle('low', clamped <= 0.4 && clamped > 0.2);
+    this.hudFuelEl.classList.toggle('critical', clamped <= 0.2);
+    this.hudFuelEl.classList.toggle('refill-flash', this.fuelRefillFlashTimer > 0);
+    this.hudFuelFillEl.style.width = `${(clamped * 100).toFixed(1)}%`;
+    this.hudFuelPctEl.textContent = `${pct}%`;
+    this.hudFuelEl.setAttribute('aria-label', `Fuel tank ${pct}%`);
   }
 
   private appendCheckpointHudMarker(cp: Checkpoint): void {
@@ -964,6 +1018,7 @@ export class PulseVectorGame {
         maxY: Math.min(cfg.ceilingHeightPx - 8, safeSpawnY + p.size + 38),
         spawnY: safeSpawnY,
         spawnGravityDirection: p.gravityDirection,
+        savedFuel: this.hasFuelSystem() ? this.fuel : undefined,
         isDebug: true,
       };
     } else if (isClimb) {
@@ -985,6 +1040,7 @@ export class PulseVectorGame {
         label: 'DBG',
         zoneName: zone.name,
         activated: true,
+        savedFuel: this.hasFuelSystem() ? this.fuel : undefined,
         isDebug: true,
       };
     }
@@ -1033,6 +1089,14 @@ export class PulseVectorGame {
         cp.spawnY = undefined;
       }
     }
+    if (this.hasFuelSystem()) {
+      const m = this.getActiveModeAtX(cp.x);
+      if (m === 'runner') {
+        cp.savedFuel = 1.0;
+      } else {
+        cp.savedFuel = Math.min(1.0, (cp.savedFuel ?? 1.0) + seconds * this.getFuelDrainPerSecond());
+      }
+    }
 
     const existingDot = this.hudCheckpointMarkersEl.children[debugIdx] as HTMLElement | undefined;
     if (existingDot) {
@@ -1043,9 +1107,15 @@ export class PulseVectorGame {
 
     if (this.screen === 'respawning' && this.getRespawnCheckpointIndex() === debugIdx) {
       this.rewindTargetX = cp.x;
+      if (this.hasFuelSystem()) {
+        this.rewindTargetFuel = cp.savedFuel ?? 1.0;
+      }
       if (this.rewindPhase === 'hold') {
         this.player.x = cp.x;
         this.cameraX = cp.x - this.getPlayerLeadOffset();
+        if (this.hasFuelSystem()) {
+          this.fuel = cp.savedFuel ?? 1.0;
+        }
         if (this.level.gravityBoundaries?.length) {
           const gDir = this.getExpectedGravityAtX(cp.x);
           this.player.gravityDirection = gDir;
@@ -1098,6 +1168,8 @@ export class PulseVectorGame {
         dots[i].classList.toggle('reached', cp.activated);
       }
     }
+
+    this.updateFuelHud();
   }
 
   private pauseGame(): void {
@@ -1357,6 +1429,9 @@ export class PulseVectorGame {
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     }
+    if (this.fuelRefillFlashTimer > 0) {
+      this.fuelRefillFlashTimer = Math.max(0, this.fuelRefillFlashTimer - dt);
+    }
 
     // Idle cyber animation behind welcome / victory screens
     if (this.screen === 'welcome' || this.screen === 'victory') {
@@ -1508,6 +1583,7 @@ export class PulseVectorGame {
     for (const cp of this.level.checkpoints) {
       if (!cp.activated && !cp.isDebug && p.x >= cp.x && p.x <= cp.x + 120) {
         cp.activated = true;
+        cp.savedFuel = this.hasFuelSystem() ? this.fuel : undefined;
         if (!hasDebugCp) {
           this.activeCheckpointIndex = cp.index;
         }
@@ -1711,9 +1787,13 @@ export class PulseVectorGame {
     this.cameraX = p.x - this.getPlayerLeadOffset();
     this.cameraYOffset = 0;
 
-    // 6b. Collectible Plasma Fuel Cells (5 cells per horizontal flight level; need >= 3 to power Finish Portal)
-    const fuelCells = this.level.fuelCells;
-    if (fuelCells && fuelCells.length > 0) {
+    // 6b. Depleting Fuel Tank & Collectible Plasma Fuel Cells
+    //     Starts at 100% full; burns steadily across flight so collecting at least 3 of the 5 cells
+    //     is required to reach the Finish Portal without running dry.
+    if (this.hasFuelSystem()) {
+      this.fuel = Math.max(0, this.fuel - this.getFuelDrainPerSecond() * dt);
+
+      const fuelCells = this.level.fuelCells!;
       const pcx = p.x + p.size * 0.5;
       const pcy = p.y + p.size * 0.5;
       const pickupRSq = 54 * 54;
@@ -1723,40 +1803,41 @@ export class PulseVectorGame {
         const dy = pcy - cell.y;
         if (dx * dx + dy * dy <= pickupRSq) {
           cell.collected = true;
-          const collected = this.getCollectedFuelCount();
-          const req = this.level.fuelRequired ?? 3;
-          this.renderFuelHud();
-          this.audio.playFuelPickup(collected, req);
+          const refill = this.getFuelCellRefill();
+          this.fuel = Math.min(1.0, this.fuel + refill);
+          if (this.fuel >= 0.28) this.lowFuelWarned = false;
+          this.fuelRefillFlashTimer = 0.28;
+          this.updateFuelHud();
+          this.audio.playFuelPickup(this.fuel);
           this.particles.emitShockwave(cell.x, cell.y, '#00f5a0', 46);
-          if (collected === req) {
-            this.showToast(
-              `FUEL ONLINE (${collected}/${req})`,
-              'Finish Portal powered — fly to the warp gate!',
-              'checkpoint',
-              2.2,
-            );
-          } else if (collected < req) {
-            const left = req - collected;
-            this.showToast(
-              `FUEL CELL ${collected} / ${req}`,
-              `Collect ${left} more to power the Finish Portal`,
-              'info',
-              1.6,
-            );
-          } else {
-            this.showToast(
-              `BONUS FUEL (${collected}/${fuelCells.length})`,
-              'Reserve cells charged',
-              'checkpoint',
-              1.4,
-            );
-          }
+          const pctNow = Math.round(this.fuel * 100);
+          const addPct = Math.round(refill * 100);
+          this.showToast(
+            `FUEL +${addPct}%`,
+            pctNow >= 100 ? 'Tank full · 100%' : `Tank at ${pctNow}%`,
+            'checkpoint',
+            1.4,
+          );
         }
+      }
+
+      if (this.fuel > 0 && this.fuel <= 0.22 && !this.lowFuelWarned) {
+        this.lowFuelWarned = true;
+        this.audio.playLowFuelWarning();
+      } else if (this.fuel >= 0.28) {
+        this.lowFuelWarned = false;
+      }
+
+      if (this.fuel <= 0 && p.x < this.level.lengthPx) {
+        this.updateFuelHud();
+        this.handleObstacleHit('fuel');
+        this.jumpJustPressed = false;
+        return;
       }
     }
 
     // 7. Checkpoints (supports full-height checkpoints and route-gated [minY, maxY] checkpoints;
-    //    crossing window prevents checkpoints behind DBG from re-triggering on spawn, and DBG always keeps priority)
+    //    captures exact fuel level so rewinding after a crash resumes with that exact fuel)
     const pCenterY = p.y + p.size * 0.5;
     const hasDebugCp = this.getDebugCheckpointIndex() >= 0;
     let activatedCpThisStep = false;
@@ -1767,6 +1848,7 @@ export class PulseVectorGame {
       const inY = !isRouteGated || (pCenterY >= cp.minY! && pCenterY <= cp.maxY!);
       if (inX && inY) {
         cp.activated = true;
+        cp.savedFuel = this.hasFuelSystem() ? this.fuel : undefined;
         activatedCpThisStep = true;
         if (!hasDebugCp) {
           this.activeCheckpointIndex = cp.index;
@@ -1796,14 +1878,8 @@ export class PulseVectorGame {
     this.audio.updateVisualPulse(dt, p.x / this.level.speed, true);
     this.updateHud();
 
-    // 9. Finish Portal check (requires >= fuelRequired fuel cells on flight levels!)
+    // 9. Finish Portal check (completes as long as fuel did not run out beforehand)
     if (p.x >= this.level.lengthPx) {
-      const reqFuel = this.level.fuelRequired ?? 0;
-      if (reqFuel > 0 && this.getCollectedFuelCount() < reqFuel) {
-        this.handleInsufficientFuel();
-        this.jumpJustPressed = false;
-        return;
-      }
       this.completeLevel();
     }
 
@@ -2133,13 +2209,16 @@ export class PulseVectorGame {
     return aLeft < bRight && aRight > bLeft && aBottom < bTop && aTop > bBottom;
   }
 
-  private handleObstacleHit(): void {
+  private handleObstacleHit(reason: 'obstacle' | 'fuel' = 'obstacle'): void {
     const p = this.player;
     p.alive = false;
+    p.thrusterActive = false;
+    this.audio.setThrusterActive(false);
     this.recordBestProgress();
 
     const zone = this.getCurrentZone(p.x);
-    this.particles.emitShatter(p.x + p.size * 0.5, p.y + p.size * 0.5, zone.accent, '#ff2d78');
+    const hitColor = reason === 'fuel' ? '#ff9500' : '#ff2d78';
+    this.particles.emitShatter(p.x + p.size * 0.5, p.y + p.size * 0.5, zone.accent, hitColor);
     this.shakeTimer = 0.28;
     this.shakeIntensity = 9;
     this.lives = Math.max(0, this.lives - 1);
@@ -2151,33 +2230,40 @@ export class PulseVectorGame {
     this.respawnTimer = IMPACT_PAUSE_SECONDS;
     this.rewindStartX = p.x;
     this.rewindStartY = p.y;
+    this.rewindStartFuel = this.fuel;
     this.rewindElapsed = 0;
     this.holdTimer = 0;
 
     const debugIdx = this.getDebugCheckpointIndex();
+    const isFuelEmpty = reason === 'fuel';
 
     if (this.lives > 0) {
       this.pendingFullReset = false;
       const targetIdx = this.getRespawnCheckpointIndex(false);
       this.activeCheckpointIndex = targetIdx;
       this.rewindTargetX = targetIdx >= 0 ? this.level.checkpoints[targetIdx].x : 0;
+      this.rewindTargetFuel = targetIdx >= 0 ? this.getCheckpointSavedFuel(targetIdx) : 1.0;
       const dist = Math.abs(this.rewindStartX - this.rewindTargetX);
       this.rewindDuration =
         dist < 40 ? 0.15 : Math.min(MAX_REWIND_SECONDS, Math.max(0.4, dist / REWIND_BASE_SPEED));
 
-      this.audio.playHit();
+      if (isFuelEmpty) {
+        this.audio.playFuelEmpty();
+      } else {
+        this.audio.playHit();
+      }
       const lifeWord = this.lives === 1 ? 'life' : 'lives';
       if (targetIdx >= 0) {
         const cpLabel = this.level.checkpoints[targetIdx]?.label ?? `CP ${targetIdx + 1}`;
         this.showToast(
-          `REWINDING TO ${cpLabel}`,
+          isFuelEmpty ? `OUT OF FUEL — REWINDING TO ${cpLabel}` : `REWINDING TO ${cpLabel}`,
           `${this.lives} ${lifeWord} remaining`,
           'danger',
           this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
         );
       } else {
         this.showToast(
-          'REWINDING TO START',
+          isFuelEmpty ? 'OUT OF FUEL — REWINDING TO START' : 'REWINDING TO START',
           `${this.lives} ${lifeWord} remaining`,
           'danger',
           this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
@@ -2185,17 +2271,28 @@ export class PulseVectorGame {
       }
     } else {
       // Ran out of lives: debug checkpoint always takes priority over all normal checkpoints;
-      // if placed, rewind straight to DBG with all 4 lives restored; otherwise rewind to start (x = 0).
+      // if placed, rewind straight to DBG with all lives restored; otherwise rewind to start (x = 0).
       this.pendingFullReset = true;
       this.activeCheckpointIndex = debugIdx >= 0 ? debugIdx : -1;
       this.rewindTargetX = debugIdx >= 0 ? this.level.checkpoints[debugIdx].x : 0;
+      this.rewindTargetFuel = debugIdx >= 0 ? this.getCheckpointSavedFuel(debugIdx) : 1.0;
       const dist = Math.abs(this.rewindStartX - this.rewindTargetX);
       this.rewindDuration =
         dist < 40 ? 0.2 : Math.min(MAX_REWIND_SECONDS, Math.max(0.5, dist / REWIND_BASE_SPEED));
 
-      this.audio.playFullReset();
+      if (isFuelEmpty) {
+        this.audio.playFuelEmpty();
+      } else {
+        this.audio.playFullReset();
+      }
       this.showToast(
-        debugIdx >= 0 ? 'OUT OF LIVES — REWINDING TO DBG' : 'OUT OF LIVES — REWINDING TO START',
+        debugIdx >= 0
+          ? isFuelEmpty
+            ? 'OUT OF FUEL · NO LIVES — REWINDING TO DBG'
+            : 'OUT OF LIVES — REWINDING TO DBG'
+          : isFuelEmpty
+            ? 'OUT OF FUEL · NO LIVES — REWINDING TO START'
+            : 'OUT OF LIVES — REWINDING TO START',
         `Restoring all ${this.level.maxLives} lives`,
         'danger',
         this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.2,
@@ -2237,24 +2334,24 @@ export class PulseVectorGame {
         this.level.mode === 'climb' ? this.player.x : this.player.x - this.getPlayerLeadOffset();
       this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 10);
 
-    // During a rewind, visibly reset any fuel cells past player.x so players can never double-farm a cell
-    if (this.level.fuelCells && this.level.fuelCells.length > 0) {
-      let fuelChanged = false;
-      for (const cell of this.level.fuelCells) {
-        if (cell.collected && this.player.x < cell.x) {
-          cell.collected = false;
-          fuelChanged = true;
+      // Smoothly scrub fuel gauge back to the destination checkpoint's saved fuel (or 100% at start)
+      // and respawn any fuel cells passed after player.x so they can be collected again on retry
+      if (this.hasFuelSystem()) {
+        this.fuel = this.rewindStartFuel + (this.rewindTargetFuel - this.rewindStartFuel) * easedT;
+        for (const cell of this.level.fuelCells!) {
+          if (cell.collected && this.player.x < cell.x) {
+            cell.collected = false;
+          }
         }
       }
-      if (fuelChanged) this.renderFuelHud();
-    }
 
-    // During a 0-lives reset, visibly deactivate standard checkpoints as we scroll back past them
+      // During a 0-lives reset, visibly deactivate standard checkpoints as we scroll back past them
       // (the debug checkpoint always persists and keeps priority)
       if (this.pendingFullReset) {
         for (const cp of this.level.checkpoints) {
           if (!cp.isDebug && cp.activated && this.player.x < cp.x) {
             cp.activated = false;
+            cp.savedFuel = undefined;
           }
         }
       }
@@ -2278,74 +2375,6 @@ export class PulseVectorGame {
     }
   }
 
-  private handleInsufficientFuel(): void {
-    const p = this.player;
-    const req = this.level.fuelRequired ?? 3;
-    const collected = this.getCollectedFuelCount();
-    const cells = this.level.fuelCells ?? [];
-
-    p.alive = false;
-    p.thrusterActive = false;
-    this.audio.setThrusterActive(false);
-    this.jumpHeld = false;
-    this.audio.stopMusic();
-    this.audio.playPortalLocked();
-    this.shakeTimer = 0.25;
-    this.shakeIntensity = 8;
-    this.particles.emitShockwave(this.level.lengthPx, p.y + p.size * 0.5, '#ff5c38', 58);
-
-    this.lives = Math.max(0, this.lives - 1);
-    this.renderLifePips();
-
-    this.screen = 'respawning';
-    this.rewindPhase = 'impact';
-    this.respawnTimer = IMPACT_PAUSE_SECONDS;
-    this.rewindStartX = p.x;
-    this.rewindStartY = p.y;
-    this.rewindElapsed = 0;
-    this.holdTimer = 0;
-
-    // Pick the latest safe rewind target that STILL leaves enough total reachable fuel cells (>= req)
-    // so the player is NEVER trapped at a late checkpoint with too few fuel cells remaining!
-    const debugIdx = this.getDebugCheckpointIndex();
-    if (this.lives === 0) {
-      this.pendingFullReset = true;
-      this.activeCheckpointIndex = debugIdx >= 0 ? debugIdx : -1;
-      this.rewindTargetX = debugIdx >= 0 ? this.level.checkpoints[debugIdx].x : 0;
-    } else {
-      this.pendingFullReset = false;
-      let chosenIdx = -1;
-      if (debugIdx >= 0) {
-        chosenIdx = debugIdx;
-      } else {
-        // Check activated normal checkpoints from latest to earliest
-        for (let i = this.level.checkpoints.length - 1; i >= 0; i--) {
-          const cp = this.level.checkpoints[i];
-          if (!cp.activated || cp.isDebug) continue;
-          const keptBefore = cells.filter((c) => c.collected && c.x < cp.x).length;
-          const availableAhead = cells.filter((c) => c.x >= cp.x).length;
-          if (keptBefore + availableAhead >= req) {
-            chosenIdx = i;
-            break;
-          }
-        }
-      }
-      this.activeCheckpointIndex = chosenIdx;
-      this.rewindTargetX = chosenIdx >= 0 ? this.level.checkpoints[chosenIdx].x : 0;
-    }
-
-    const dist = Math.abs(this.rewindStartX - this.rewindTargetX);
-    this.rewindDuration =
-      dist < 40 ? 0.2 : Math.min(MAX_REWIND_SECONDS, Math.max(0.5, dist / REWIND_BASE_SPEED));
-
-    this.showToast(
-      `PORTAL UNPOWERED (${collected}/${req} FUEL)`,
-      `Collect at least ${req} fuel cells to warp`,
-      'danger',
-      this.rewindDuration + IMPACT_PAUSE_SECONDS + 0.4,
-    );
-  }
-
   private arriveAtRewindTarget(): void {
     this.audio.stopRewindMusic();
     this.audio.playRewindReady();
@@ -2356,7 +2385,12 @@ export class PulseVectorGame {
       this.lives = this.level.maxLives;
       this.activeCheckpointIndex = debugIdx >= 0 ? debugIdx : -1;
       for (const cp of this.level.checkpoints) {
-        cp.activated = Boolean(cp.isDebug);
+        if (!cp.isDebug) {
+          cp.activated = false;
+          cp.savedFuel = undefined;
+        } else {
+          cp.activated = true;
+        }
       }
       for (const obs of this.level.obstacles) {
         if (obs.x >= this.rewindTargetX - 40) obs.triggered = false;
@@ -2365,8 +2399,9 @@ export class PulseVectorGame {
         for (const cell of this.level.fuelCells) {
           if (cell.x >= this.rewindTargetX - 20) cell.collected = false;
         }
-        this.renderFuelHud();
       }
+      this.fuel = debugIdx >= 0 ? this.getCheckpointSavedFuel(debugIdx) : 1.0;
+      this.lowFuelWarned = this.fuel <= 0.22;
       this.pendingFullReset = false;
       this.renderLifePips();
       this.showToast(
@@ -2382,6 +2417,16 @@ export class PulseVectorGame {
       for (const obs of this.level.obstacles) {
         if (obs.x >= this.rewindTargetX - 40) obs.triggered = false;
       }
+      if (this.level.fuelCells) {
+        for (const cell of this.level.fuelCells) {
+          if (cell.x >= this.rewindTargetX - 20) cell.collected = false;
+        }
+      }
+      this.fuel =
+        this.activeCheckpointIndex >= 0
+          ? this.getCheckpointSavedFuel(this.activeCheckpointIndex)
+          : 1.0;
+      this.lowFuelWarned = this.fuel <= 0.22;
       const cpLabel =
         this.activeCheckpointIndex >= 0
           ? this.level.checkpoints[this.activeCheckpointIndex]?.label ?? `CP ${this.activeCheckpointIndex + 1}`
@@ -2557,12 +2602,13 @@ export class PulseVectorGame {
         },
         lives: this.lives,
         maxLives: this.level.maxLives,
-        ...(this.level.fuelCells && this.level.fuelCells.length > 0
+        ...(this.hasFuelSystem()
           ? {
               fuel: {
-                collected: this.getCollectedFuelCount(),
-                required: this.level.fuelRequired ?? 3,
-                total: this.level.fuelCells.length,
+                pct: Math.round(this.fuel * 100),
+                fraction: Number(this.fuel.toFixed(4)),
+                collectedCells: this.getCollectedFuelCount(),
+                totalCells: this.level.fuelCells!.length,
               },
             }
           : {}),
@@ -2577,6 +2623,7 @@ export class PulseVectorGame {
           index: c.index,
           x: c.x,
           activated: c.activated,
+          ...(c.savedFuel !== undefined ? { savedFuelPct: Math.round(c.savedFuel * 100) } : {}),
         })),
         gravityBoundaries: (this.level.gravityBoundaries ?? []).map((b) => ({
           startX: b.startX,

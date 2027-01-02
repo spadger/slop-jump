@@ -1808,46 +1808,69 @@ export class CyberAudioEngine {
     }
   }
 
-  /** Shimmering rising synth chime on collecting a plasma fuel cell (extra harmonic flourish once threshold reached) */
-  playFuelPickup(collectedCount: number, required: number): void {
+  /** Shimmering rising synth chime on refuelling from a plasma fuel cell */
+  playFuelPickup(newFuelFraction: number): void {
     const ctx = this.ensureContext();
     const sfxBus = this.sfxBus;
     if (!ctx || !sfxBus) return;
     const now = ctx.currentTime;
-    const baseMidi = 69 + Math.min(collectedCount, 5) * 2;
-    const notes = collectedCount === required ? [baseMidi, baseMidi + 4, baseMidi + 7, baseMidi + 12] : [baseMidi, baseMidi + 7];
+    const isFull = newFuelFraction >= 0.98;
+    const baseMidi = 71 + Math.round(Math.min(1, newFuelFraction) * 5);
+    const notes = isFull ? [baseMidi, baseMidi + 4, baseMidi + 7, baseMidi + 12] : [baseMidi, baseMidi + 5, baseMidi + 9];
     notes.forEach((m, idx) => {
-      const t = now + idx * 0.055;
+      const t = now + idx * 0.05;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(midiToFreq(m), t);
       gain.gain.setValueAtTime(0.001, t);
       gain.gain.linearRampToValueAtTime(0.2, t + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
       osc.connect(gain);
       gain.connect(sfxBus);
       osc.start(t);
-      osc.stop(t + 0.26);
+      osc.stop(t + 0.24);
     });
   }
 
-  /** Low descending power-down buzz when crossing the Finish Portal without enough fuel */
-  playPortalLocked(): void {
+  /** Crisp double warning ping when fuel drops into the critical red zone */
+  playLowFuelWarning(): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const t = now + i * 0.13;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(660, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      osc.connect(gain);
+      gain.connect(sfxBus);
+      osc.start(t);
+      osc.stop(t + 0.1);
+    }
+  }
+
+  /** Descending engine flame-out power-down sputter when fuel reaches 0% */
+  playFuelEmpty(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxBus) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(310, now);
-    osc.frequency.exponentialRampToValueAtTime(110, now + 0.34);
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.42);
     gain.gain.setValueAtTime(0.22, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
     osc.connect(gain);
     gain.connect(this.sfxBus);
     osc.start(now);
-    osc.stop(now + 0.38);
+    osc.stop(now + 0.46);
   }
 
   playCheckpoint(): void {

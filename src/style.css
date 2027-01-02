@@ -225,60 +225,105 @@ body {
   color: var(--color-text-muted);
 }
 
-/* Fuel cell gauge (horizontally scrolling flight levels) */
+/* Depleting fuel tank gauge (horizontally scrolling flight levels) */
 .hud-fuel {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  background: rgba(10, 14, 30, 0.8);
-  border: 1px solid rgba(255, 190, 59, 0.4);
-  transition: border-color 220ms ease, box-shadow 220ms ease;
+  background: rgba(10, 14, 30, 0.82);
+  border: 1px solid rgba(0, 245, 160, 0.48);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 
-.hud-fuel.ready {
-  border-color: rgba(0, 245, 160, 0.72);
-  box-shadow: 0 0 14px rgba(0, 245, 160, 0.25);
+.hud-fuel.low {
+  border-color: rgba(255, 190, 59, 0.68);
+  box-shadow: 0 0 12px rgba(255, 190, 59, 0.22);
 }
 
-.hud-fuel-cells {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.hud-fuel.critical {
+  border-color: rgba(255, 59, 92, 0.88);
+  box-shadow: 0 0 16px rgba(255, 45, 120, 0.42);
+  animation: fuelCriticalPulse 0.65s ease-in-out infinite alternate;
 }
 
-.fuel-cell-pip {
-  width: 9px;
-  height: 16px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  transition: background 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+.hud-fuel.refill-flash {
+  border-color: #ffffff;
+  box-shadow: 0 0 18px rgba(0, 245, 160, 0.78);
 }
 
-.fuel-cell-pip.required-slot {
-  border-color: rgba(255, 190, 59, 0.5);
+@keyframes fuelCriticalPulse {
+  from {
+    box-shadow: 0 0 8px rgba(255, 45, 120, 0.25);
+  }
+  to {
+    box-shadow: 0 0 18px rgba(255, 45, 120, 0.75);
+  }
 }
 
-.fuel-cell-pip.collected {
-  background: #00f5a0;
-  border-color: #d8ffef;
-  box-shadow: 0 0 10px rgba(0, 245, 160, 0.85);
-  transform: scale(1.06);
-}
-
-.hud-fuel-label {
-  font-size: 11px;
+.hud-fuel-tag {
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.06em;
-  font-variant-numeric: tabular-nums;
-  color: #ffd166;
+  letter-spacing: 0.08em;
+  color: #00f5a0;
   white-space: nowrap;
 }
 
-.hud-fuel.ready .hud-fuel-label {
-  color: #00f5a0;
+.hud-fuel.low .hud-fuel-tag {
+  color: #ffd166;
+}
+
+.hud-fuel.critical .hud-fuel-tag {
+  color: #ff5c7c;
+}
+
+.hud-fuel-bar {
+  position: relative;
+  width: 78px;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.hud-fuel-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #00c48c, #00f5a0 65%, #7affd4);
+  box-shadow: 0 0 10px rgba(0, 245, 160, 0.75);
+  transition: background 180ms ease;
+}
+
+.hud-fuel.low .hud-fuel-fill {
+  background: linear-gradient(90deg, #ff9500, #ffbe0b 70%, #ffe680);
+  box-shadow: 0 0 10px rgba(255, 190, 59, 0.75);
+}
+
+.hud-fuel.critical .hud-fuel-fill {
+  background: linear-gradient(90deg, #ff2d55, #ff5c38 75%, #ff9980);
+  box-shadow: 0 0 12px rgba(255, 45, 85, 0.85);
+}
+
+.hud-fuel-pct {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: #d8ffef;
+  min-width: 34px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hud-fuel.low .hud-fuel-pct {
+  color: #ffd166;
+}
+
+.hud-fuel.critical .hud-fuel-pct {
+  color: #ff6b8b;
 }
 
 /* Lives indicator */

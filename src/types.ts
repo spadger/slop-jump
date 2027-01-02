@@ -127,6 +127,8 @@ export interface Checkpoint {
   spawnY?: number;
   /** Optional gravity polarity restored on respawn (used by gravity-flip levels & debug checkpoints) */
   spawnGravityDirection?: 1 | -1;
+  /** Fuel tank fraction (0..1) captured when the player reached this checkpoint */
+  savedFuel?: number;
   /** True for playtest debug checkpoints placed via key `1` */
   isDebug?: boolean;
 }
@@ -159,6 +161,13 @@ export interface FuelCell {
   /** World Y centre in pixels above ground */
   y: number;
   collected: boolean;
+}
+
+export interface FuelConfig {
+  /** Total full-tank equivalents burned over the flight section (> 1.0 so fuel cells are required) */
+  totalBurnTanks: number;
+  /** Tank fraction restored by each collected fuel cell (clamped at 1.0 full tank) */
+  cellRefill: number;
 }
 
 export interface ZoneTheme {
@@ -242,8 +251,8 @@ export interface LevelDefinition {
   modeSegments?: ModeSegment[];
   /** Collectible plasma fuel cells for horizontally scrolling Flappy-Bird flight levels */
   fuelCells?: FuelCell[];
-  /** Minimum fuel cells required to power the Finish Portal (e.g. 3 out of 5) */
-  fuelRequired?: number;
+  /** Depleting fuel tank burn & refill tuning for flight levels */
+  fuelConfig?: FuelConfig;
   bpm: number;
   /** Horizontal scroll speed in px/sec */
   speed: number;

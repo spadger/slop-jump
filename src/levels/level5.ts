@@ -185,7 +185,7 @@ function buildLevel5(): LevelDefinition {
     lengthPx: LENGTH_PX,
     maxLives: DEFAULT_MAX_LIVES,
     checkpoints,
-    fuelRequired: 3,
+    fuelConfig: { totalBurnTanks: 1.75, cellRefill: 0.34 },
     fuelCells: [
       { id: 1, x: 3760, y: 330, collected: false },
       { id: 2, x: 8160, y: 148, collected: false },

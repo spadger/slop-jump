@@ -218,9 +218,6 @@ export class GameRenderer {
       this.drawRouteMarkers(ctx, frame.level.routeMarkers, frame.cameraX, groundY, frame.cameraYOffset, frame.time);
     }
     const fuelCells = frame.level.fuelCells;
-    const fuelReq = frame.level.fuelRequired ?? 0;
-    const fuelCollected = fuelCells ? fuelCells.filter((c) => c.collected).length : 0;
-    const portalLocked = fuelReq > 0 && fuelCollected < fuelReq;
 
     this.drawCheckpoints(ctx, frame.level.checkpoints, frame.cameraX, groundY, frame.cameraYOffset, frame.time);
     this.drawFinishPortal(
@@ -233,9 +230,6 @@ export class GameRenderer {
       ceilingHeightPx,
       frame.finishProgress,
       frame.zone,
-      portalLocked,
-      fuelCollected,
-      fuelReq,
     );
     this.drawObstacles(
       ctx,
@@ -2074,9 +2068,6 @@ export class GameRenderer {
     ceilingHeightPx?: number,
     finishProgress = 0,
     zone?: ZoneTheme,
-    portalLocked = false,
-    fuelCollected = 0,
-    fuelRequired = 0,
   ): void {
     const sx = finishX - cameraX;
     if (sx < -260 || sx > this.width + 260) return;
@@ -2084,7 +2075,6 @@ export class GameRenderer {
     const portalH = ceilingHeightPx ? ceilingHeightPx - 8 : 280;
     const cy = baseY - portalH * 0.48;
     const boost = finishProgress > 0 ? 1 + Math.sin(Math.min(1, finishProgress * 1.4) * Math.PI) * 0.85 : 1;
-    const mainCol = portalLocked ? '#ff5c38' : '#00f5a0';
 
     ctx.save();
 
@@ -2094,11 +2084,7 @@ export class GameRenderer {
     beamGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
     beamGrad.addColorStop(
       0.5,
-      portalLocked
-        ? 'rgba(255, 92, 56, 0.22)'
-        : finishProgress > 0
-          ? 'rgba(0, 245, 160, 0.42)'
-          : 'rgba(0, 245, 160, 0.16)',
+      finishProgress > 0 ? 'rgba(0, 245, 160, 0.42)' : 'rgba(0, 245, 160, 0.16)',
     );
     beamGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = beamGrad;
@@ -2107,8 +2093,8 @@ export class GameRenderer {
     // Wide swirling radial portal aura
     const auraR = 135 * boost;
     const grad = ctx.createRadialGradient(sx, cy, 10, sx, cy, auraR);
-    grad.addColorStop(0, portalLocked ? 'rgba(255, 180, 140, 0.3)' : 'rgba(255, 255, 255, 0.42)');
-    grad.addColorStop(0.28, portalLocked ? 'rgba(255, 92, 56, 0.48)' : 'rgba(0, 245, 160, 0.58)');
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+    grad.addColorStop(0.28, 'rgba(0, 245, 160, 0.58)');
     grad.addColorStop(0.6, zone ? `${zone.accent}33` : 'rgba(0, 240, 255, 0.24)');
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
@@ -2123,7 +2109,7 @@ export class GameRenderer {
       ctx.save();
       const rx = (38 + ring * 14) * (finishProgress > 0 ? 1 + finishProgress * 0.45 : 1);
       const ry = portalH * (0.5 + ring * 0.04);
-      ctx.strokeStyle = ring === 0 ? mainCol : portalLocked ? '#ffb703' : (zone?.accent ?? '#00f0ff');
+      ctx.strokeStyle = ring === 0 ? '#00f5a0' : (zone?.accent ?? '#00f0ff');
       ctx.shadowColor = ctx.strokeStyle;
       ctx.shadowBlur = 16;
       ctx.lineWidth = ring === 0 ? 2.6 : 1.8;
@@ -2139,33 +2125,13 @@ export class GameRenderer {
 
     // Tall neon stargate outer ellipse
     const outerRx = (28 + Math.sin(time * 6) * 3.5) * (finishProgress > 0 ? 1 + Math.sin(finishProgress * Math.PI) * 0.55 : 1);
-    ctx.strokeStyle = mainCol;
+    ctx.strokeStyle = '#00f5a0';
     ctx.lineWidth = 5;
-    ctx.shadowColor = mainCol;
+    ctx.shadowColor = '#00f5a0';
     ctx.shadowBlur = 24 * boost;
     ctx.beginPath();
     ctx.ellipse(sx, cy, outerRx, portalH * 0.48, 0, 0, Math.PI * 2);
     ctx.stroke();
-
-    if (portalLocked && fuelRequired > 0) {
-      ctx.save();
-      ctx.shadowBlur = 0;
-      const badgeY = cy - portalH * 0.34;
-      const pillW = 164;
-      ctx.fillStyle = 'rgba(28, 8, 12, 0.92)';
-      ctx.strokeStyle = '#ff5c38';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.roundRect(sx - pillW * 0.5, badgeY - 12, pillW, 24, 10);
-      ctx.fill();
-      ctx.stroke();
-      ctx.font = '800 11px "Cabinet Grotesk", Satoshi, sans-serif';
-      ctx.fillStyle = '#ffd166';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`LOCKED · ${fuelCollected}/${fuelRequired} FUEL`, sx, badgeY + 0.5);
-      ctx.restore();
-    }
 
     // Luminous inner white-cyan vortex core
     ctx.strokeStyle = '#ffffff';
