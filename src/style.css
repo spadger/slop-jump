@@ -225,47 +225,55 @@ body {
   color: var(--color-text-muted);
 }
 
-/* Depleting fuel tank gauge (horizontally scrolling flight levels) */
-.hud-fuel {
+/* Dedicated centred depleting fuel tank row (Levels 2, 3, 4, 5 & 7) */
+.hud-fuel-row {
   display: flex;
+  justify-content: center;
+  margin-top: 6px;
+  pointer-events: none;
+}
+
+.hud-fuel {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  background: rgba(10, 14, 30, 0.82);
-  border: 1px solid rgba(0, 245, 160, 0.48);
+  gap: 10px;
+  padding: 5px 12px;
+  border-radius: var(--radius-full);
+  background: rgba(8, 12, 26, 0.88);
+  border: 1px solid rgba(0, 245, 160, 0.52);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45), 0 0 12px rgba(0, 245, 160, 0.16);
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 
 .hud-fuel.low {
-  border-color: rgba(255, 190, 59, 0.68);
-  box-shadow: 0 0 12px rgba(255, 190, 59, 0.22);
+  border-color: rgba(255, 190, 59, 0.78);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 190, 59, 0.28);
 }
 
 .hud-fuel.critical {
-  border-color: rgba(255, 59, 92, 0.88);
-  box-shadow: 0 0 16px rgba(255, 45, 120, 0.42);
+  border-color: rgba(255, 59, 92, 0.92);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 45, 120, 0.5);
   animation: fuelCriticalPulse 0.65s ease-in-out infinite alternate;
 }
 
 .hud-fuel.refill-flash {
   border-color: #ffffff;
-  box-shadow: 0 0 18px rgba(0, 245, 160, 0.78);
+  box-shadow: 0 0 20px rgba(0, 245, 160, 0.85);
 }
 
 @keyframes fuelCriticalPulse {
   from {
-    box-shadow: 0 0 8px rgba(255, 45, 120, 0.25);
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45), 0 0 8px rgba(255, 45, 120, 0.28);
   }
   to {
-    box-shadow: 0 0 18px rgba(255, 45, 120, 0.75);
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45), 0 0 20px rgba(255, 45, 120, 0.82);
   }
 }
 
 .hud-fuel-tag {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   color: #00f5a0;
   white-space: nowrap;
 }
@@ -280,12 +288,26 @@ body {
 
 .hud-fuel-bar {
   position: relative;
-  width: 78px;
+  width: 176px;
   height: 10px;
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   overflow: hidden;
+}
+
+.hud-fuel-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent calc(25% - 1px),
+    rgba(6, 10, 22, 0.45) calc(25% - 1px),
+    rgba(6, 10, 22, 0.45) 25%
+  );
+  pointer-events: none;
 }
 
 .hud-fuel-fill {
@@ -293,27 +315,27 @@ body {
   width: 100%;
   border-radius: 4px;
   background: linear-gradient(90deg, #00c48c, #00f5a0 65%, #7affd4);
-  box-shadow: 0 0 10px rgba(0, 245, 160, 0.75);
+  box-shadow: 0 0 10px rgba(0, 245, 160, 0.8);
   transition: background 180ms ease;
 }
 
 .hud-fuel.low .hud-fuel-fill {
   background: linear-gradient(90deg, #ff9500, #ffbe0b 70%, #ffe680);
-  box-shadow: 0 0 10px rgba(255, 190, 59, 0.75);
+  box-shadow: 0 0 10px rgba(255, 190, 59, 0.8);
 }
 
 .hud-fuel.critical .hud-fuel-fill {
   background: linear-gradient(90deg, #ff2d55, #ff5c38 75%, #ff9980);
-  box-shadow: 0 0 12px rgba(255, 45, 85, 0.85);
+  box-shadow: 0 0 12px rgba(255, 45, 85, 0.88);
 }
 
 .hud-fuel-pct {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
   color: #d8ffef;
-  min-width: 34px;
+  min-width: 38px;
   text-align: right;
   white-space: nowrap;
 }
@@ -390,7 +412,7 @@ body {
 /* Status Toast */
 .status-toast {
   position: fixed;
-  top: 78px;
+  top: 106px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 25;
@@ -938,8 +960,12 @@ body {
   }
 
   .hud-top-row {
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--space-2);
+  }
+
+  .hud-fuel-bar {
+    width: min(140px, 42vw);
   }
 
   .hud-level-meta {

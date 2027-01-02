@@ -64,7 +64,7 @@ export class GameRenderer {
   private getGroundYForLevel(level: LevelDefinition): number {
     if (level.mode === 'flight' || Boolean(level.flightConfig)) {
       const ceilingH = level.flightConfig?.ceilingHeightPx ?? 484;
-      const topClearance = 82; // cleanly clears the 64px top HUD bar
+      const topClearance = 98; // cleanly clears top HUD bar + centred fuel tank row
       const slack = this.height - topClearance - ceilingH;
       if (slack >= 64) {
         // Centre the tall flight corridor comfortably below the HUD with glowing floor below

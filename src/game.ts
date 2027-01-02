@@ -165,6 +165,7 @@ export class PulseVectorGame {
   private readonly hudCheckpointMarkersEl: HTMLElement;
   private readonly hudProgressPctEl: HTMLElement;
   private readonly hudTimerEl: HTMLElement;
+  private readonly hudFuelRowEl: HTMLElement;
   private readonly hudFuelEl: HTMLElement;
   private readonly hudLivesEl: HTMLElement;
   private readonly hudMuteBtn: HTMLButtonElement;
@@ -215,6 +216,7 @@ export class PulseVectorGame {
     this.hudCheckpointMarkersEl = this.getEl('hud-checkpoint-markers');
     this.hudProgressPctEl = this.getEl('hud-progress-pct');
     this.hudTimerEl = this.getEl('hud-timer');
+    this.hudFuelRowEl = this.getEl('hud-fuel-row');
     this.hudFuelEl = this.getEl('hud-fuel');
     this.hudLivesEl = this.getEl('hud-lives');
     this.hudMuteBtn = this.getEl<HTMLButtonElement>('hud-mute-btn');
@@ -943,7 +945,7 @@ export class PulseVectorGame {
 
   private setupFuelHud(): void {
     if (!this.hasFuelSystem()) {
-      this.hudFuelEl.classList.add('hidden');
+      this.hudFuelRowEl.classList.add('hidden');
       this.hudFuelEl.innerHTML = '';
       this.hudFuelFillEl = null;
       this.hudFuelPctEl = null;
@@ -956,18 +958,18 @@ export class PulseVectorGame {
       '<span class="hud-fuel-pct">100%</span>';
     this.hudFuelFillEl = this.hudFuelEl.querySelector('.hud-fuel-fill');
     this.hudFuelPctEl = this.hudFuelEl.querySelector('.hud-fuel-pct');
+    this.hudFuelRowEl.classList.remove('hidden');
   }
 
   private updateFuelHud(): void {
-    const showFuel = this.hasFuelSystem() && this.getActiveModeAtX(this.player.x) === 'flight';
-    if (!showFuel || !this.hudFuelFillEl || !this.hudFuelPctEl) {
-      this.hudFuelEl.classList.add('hidden');
+    if (!this.hasFuelSystem() || !this.hudFuelFillEl || !this.hudFuelPctEl) {
+      this.hudFuelRowEl.classList.add('hidden');
       return;
     }
 
     const clamped = Math.max(0, Math.min(1, this.fuel));
     const pct = Math.round(clamped * 100);
-    this.hudFuelEl.classList.remove('hidden');
+    this.hudFuelRowEl.classList.remove('hidden');
     this.hudFuelEl.classList.toggle('low', clamped <= 0.4 && clamped > 0.2);
     this.hudFuelEl.classList.toggle('critical', clamped <= 0.2);
     this.hudFuelEl.classList.toggle('refill-flash', this.fuelRefillFlashTimer > 0);
