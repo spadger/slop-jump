@@ -65,6 +65,8 @@ const MAX_REWIND_SECONDS = 4.0;
 const CHECKPOINT_HOLD_SECONDS = 1.0;
 const FINISH_ANIM_SECONDS = 2.35;
 const SUPERNOVA_INTRO_SECONDS = 5.0; // Level 10 5-second star supernova -> black hole opening video
+const SPEED_FAST_MULT = 1.45; // Level 11 FAST speed orb multiplier (609 px/s -> ~350 px flat jump)
+const SPEED_SLOW_MULT = 0.68; // Level 11 SLOW speed orb multiplier (285.6 px/s -> ~164 px flat jump)
 const GRAVITY_FLIP_SPIN_RAD = Math.PI * 3; // 540 degrees (1.5 full turns)
 const GRAVITY_FLIP_SPIN_SECONDS = 0.25; // 250 ms spin duration
 
@@ -115,6 +117,7 @@ export class PulseVectorGame {
   private extraLifeAwarded = false;
   private cameraTiltRad = 0;
   private introTimer = 0;
+  private speedMultiplier = 1.0;
   private hudFuelFillEl: HTMLElement | null = null;
   private hudFuelPctEl: HTMLElement | null = null;
 
@@ -335,7 +338,13 @@ export class PulseVectorGame {
       noBoosterZones: def.noBoosterZones ? def.noBoosterZones.map((n) => ({ ...n })) : undefined,
       cameraTiltZones: def.cameraTiltZones ? def.cameraTiltZones.map((t) => ({ ...t })) : undefined,
       lifeShards: def.lifeShards ? def.lifeShards.map((s) => ({ ...s, collected: false })) : undefined,
-      checkpoints: def.checkpoints.map((c) => ({ ...c, activated: false, savedFuel: undefined })),
+      warpPortals: def.warpPortals ? def.warpPortals.map((wp) => ({ ...wp, triggered: false })) : undefined,
+      checkpoints: def.checkpoints.map((c) => ({
+        ...c,
+        activated: false,
+        savedFuel: undefined,
+        savedSpeedMultiplier: undefined,
+      })),
       zones: def.zones.map((z) => ({ ...z })),
       obstacles: def.obstacles.map((o) => ({
         ...o,
@@ -344,6 +353,16 @@ export class PulseVectorGame {
         flightMotion: o.flightMotion ? { ...o.flightMotion } : undefined,
       })),
     };
+  }
+
+  private getFinishAnimSeconds(): number {
+    return this.level.finishAnimSeconds ?? FINISH_ANIM_SECONDS;
+  }
+
+  private hasSpeedOrbs(): boolean {
+    return this.level.obstacles.some(
+      (o) => o.type === 'speed_fast' || o.type === 'speed_slow' || o.type === 'speed_normal',
+    );
   }
 
   private getActiveModeSegmentAtX(x: number): ModeSegment | null {
@@ -513,8 +532,25 @@ export class PulseVectorGame {
     const appEl = document.getElementById('app');
     const vv = window.visualViewport;
     if (appEl) {
-      const vvTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
-      appEl.style.setProperty('--vv-top', `${vvTop}px`);
+      if (vv && vv.scale > 1.01) {
+        // When a laptop trackpad pinch-zooms the tab, pin the game shell directly to the visible
+        // visualViewport rect so the HUD and canvas can never clip off the top, left, or right.
+        appEl.style.left = `${Math.round(vv.offsetLeft)}px`;
+        appEl.style.top = `${Math.round(vv.offsetTop)}px`;
+        appEl.style.width = `${Math.max(320, Math.round(vv.width))}px`;
+        appEl.style.height = `${Math.max(240, Math.round(vv.height))}px`;
+        appEl.style.right = 'auto';
+        appEl.style.bottom = 'auto';
+        appEl.style.setProperty('--vv-top', '0px');
+      } else {
+        appEl.style.left = '0';
+        appEl.style.top = '0';
+        appEl.style.right = '0';
+        appEl.style.bottom = '0';
+        appEl.style.width = '100%';
+        appEl.style.height = '100%';
+        appEl.style.setProperty('--vv-top', '0px');
+      }
     }
     this.renderer.resize();
   }
@@ -529,6 +565,24 @@ export class PulseVectorGame {
         window.scrollTo(0, 0);
       }
     }, sig);
+    // Block accidental macOS/laptop trackpad pinch-zoom (fires ctrl+wheel in Chromium/Firefox)
+    window.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey) {
+          e.preventDefault();
+        }
+      },
+      { passive: false, signal: this.ac.signal },
+    );
+    window.addEventListener('gesturestart', (e) => e.preventDefault(), {
+      passive: false,
+      signal: this.ac.signal,
+    } as AddEventListenerOptions);
+    window.addEventListener('gesturechange', (e) => e.preventDefault(), {
+      passive: false,
+      signal: this.ac.signal,
+    } as AddEventListenerOptions);
     document.addEventListener('fullscreenchange', () => this.syncViewportLock(), sig);
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', () => this.syncViewportLock(), sig);
@@ -912,6 +966,7 @@ export class PulseVectorGame {
     this.extraLifeAwarded = false;
     this.cameraTiltRad = 0;
     this.introTimer = 0;
+    this.speedMultiplier = 1.0;
     this.respawnTimer = 0;
     this.rewindPhase = 'none';
     this.rewindDuration = 0;
@@ -976,6 +1031,13 @@ export class PulseVectorGame {
         'Tap Space on orbs to jump · Skip trap orbs',
         'info',
         2.4,
+      );
+    } else if (this.level.worldTheme === 'rift-velocity') {
+      this.showToast(
+        'RIFT VELOCITY',
+        'Enter warp portals · Jump onto FAST ▶▶ or SLOW ◀ speed orbs',
+        'info',
+        2.6,
       );
     }
 
@@ -1127,7 +1189,8 @@ export class PulseVectorGame {
   private setupFuelHud(): void {
     const hasFuel = this.hasFuelSystem();
     const hasShards = Boolean(this.level.lifeShards && this.level.lifeShards.length > 0);
-    if (!hasFuel && !hasShards) {
+    const hasSpeed = this.hasSpeedOrbs();
+    if (!hasFuel && !hasShards && !hasSpeed) {
       this.hudFuelRowEl.classList.add('hidden');
       this.hudFuelEl.innerHTML = '';
       this.hudFuelFillEl = null;
@@ -1157,7 +1220,8 @@ export class PulseVectorGame {
     const hasFuel = this.hasFuelSystem();
     const shards = this.level.lifeShards;
     const hasShards = Boolean(shards && shards.length > 0);
-    if (!hasFuel && !hasShards) {
+    const hasSpeed = this.hasSpeedOrbs();
+    if (!hasFuel && !hasShards && !hasSpeed) {
       this.hudFuelRowEl.classList.add('hidden');
       return;
     }
@@ -1202,6 +1266,17 @@ export class PulseVectorGame {
       this.hudModBadgeEl.classList.remove('hidden', 'emp', 'heavy');
       this.hudModBadgeEl.classList.add('tilt');
       this.hudModBadgeEl.textContent = tz.label ?? `TILT ±${tz.maxAngleDeg}°`;
+    } else if (hasSpeed) {
+      this.hudModBadgeEl.classList.remove('hidden', 'emp', 'heavy', 'tilt');
+      if (this.speedMultiplier > 1.05) {
+        this.hudModBadgeEl.classList.add('heavy');
+        this.hudModBadgeEl.textContent = `▶▶ FAST ${this.speedMultiplier.toFixed(2)}×`;
+      } else if (this.speedMultiplier < 0.95) {
+        this.hudModBadgeEl.classList.add('tilt');
+        this.hudModBadgeEl.textContent = `◀ SLOW ${this.speedMultiplier.toFixed(2)}×`;
+      } else {
+        this.hudModBadgeEl.textContent = '● SPEED 1.0×';
+      }
     } else {
       this.hudModBadgeEl.classList.add('hidden');
     }
@@ -1250,6 +1325,7 @@ export class PulseVectorGame {
         spawnY: safeSpawnY,
         spawnGravityDirection: p.gravityDirection,
         savedFuel: this.hasFuelSystem() ? this.fuel : undefined,
+        savedSpeedMultiplier: this.speedMultiplier,
         isDebug: true,
       };
     } else if (isClimb) {
@@ -1272,6 +1348,7 @@ export class PulseVectorGame {
         zoneName: zone.name,
         activated: true,
         savedFuel: this.hasFuelSystem() ? this.fuel : undefined,
+        savedSpeedMultiplier: this.speedMultiplier,
         isDebug: true,
       };
     }
@@ -1463,7 +1540,13 @@ export class PulseVectorGame {
 
   private completeLevel(): void {
     this.audio.stopMusic();
-    this.audio.playVictory();
+    const isBlackHoleFinale = this.level.worldTheme === 'rift-velocity';
+    if (isBlackHoleFinale) {
+      this.audio.playBlackHoleEscapeFinale();
+      this.hudEl.classList.add('hidden');
+    } else {
+      this.audio.playVictory();
+    }
     this.jumpHeld = false;
     this.hideToast();
 
@@ -1514,7 +1597,46 @@ export class PulseVectorGame {
 
   private stepFinishAnimation(dt: number): void {
     this.finishTimer += dt;
-    const t = Math.min(1, this.finishTimer / FINISH_ANIM_SECONDS);
+    const totalDur = this.getFinishAnimSeconds();
+    const t = Math.min(1, this.finishTimer / totalDur);
+    const isBlackHoleFinale = this.level.worldTheme === 'rift-velocity';
+
+    // Level 11: 8.0-second Black Hole Escape Finale (pulling us in -> overdrive fight -> breach portal -> portal closes behind us)
+    if (isBlackHoleFinale) {
+      const centerX = this.level.lengthPx;
+      const desiredCamX = centerX - this.renderer.viewportWidth * 0.5;
+      this.cameraX += (desiredCamX - this.cameraX) * Math.min(1, dt * 5.2);
+      this.cameraYOffset += (0 - this.cameraYOffset) * Math.min(1, dt * 6);
+
+      // Visceral gravitational struggle rumble during Act 1-2 (0..5.2s)
+      if (t < 0.65) {
+        this.shakeTimer = 0.08;
+        this.shakeIntensity = t < 0.31 ? 3 + (t / 0.31) * 5 : 5 + ((t - 0.31) / 0.34) * 6;
+      }
+
+      // Act 3 breach flash (t = 0.65 / 5.2s)
+      if (!this.finishSupernovaFired && t >= 0.65) {
+        this.finishSupernovaFired = true;
+        this.shakeTimer = 0.45;
+        this.shakeIntensity = 11;
+        this.particles.emitPortalFirework(centerX, 175, '#00f5d4', '#ffbe0b', true);
+      }
+
+      // Act 4 portal seal-shut harmonic pulse (t = 0.85 / 6.8s)
+      if (!this.finishFinaleFired && t >= 0.85) {
+        this.finishFinaleFired = true;
+        this.shakeTimer = 0.25;
+        this.shakeIntensity = 5;
+        this.particles.emitPortalFirework(centerX, 175, '#00f5a0', '#38e8ff', false);
+      }
+
+      this.audio.updateVisualPulse(dt, this.finishTimer, false);
+      if (t >= 1) {
+        this.showVictoryModal();
+      }
+      return;
+    }
+
     const portalH = this.level.flightConfig?.ceilingHeightPx
       ? this.level.flightConfig.ceilingHeightPx - 8
       : 280;
@@ -1752,7 +1874,7 @@ export class PulseVectorGame {
     }
 
     // 3. Integrate motion
-    p.x += this.level.speed * dt;
+    p.x += this.level.speed * this.speedMultiplier * dt;
     p.vy -= GRAVITY * dt;
     p.y += p.vy * dt;
 
@@ -1781,6 +1903,46 @@ export class PulseVectorGame {
       p.y = 0;
       if (p.vy < 0) p.vy = 0;
       p.grounded = true;
+    }
+
+    // 3c. Paired Teleport Warp Portals (checked before obstacle hitboxes so entry portals in front of
+    //     impassable monoliths warp the player cleanly past the barrier!)
+    if (this.level.warpPortals && this.level.warpPortals.length > 0) {
+      for (const wp of this.level.warpPortals) {
+        if (wp.triggered) continue;
+        if (
+          this.aabbOverlap(
+            p.x,
+            p.y,
+            p.x + p.size,
+            p.y + p.size,
+            wp.entryX - 24,
+            wp.entryY - 8,
+            wp.entryX + 24,
+            wp.entryY + wp.entryH + 8,
+          )
+        ) {
+          wp.triggered = true;
+          const col = wp.color ?? '#00f0ff';
+          this.particles.emitShockwave(wp.entryX, wp.entryY + wp.entryH * 0.5, col, 48);
+          p.x = wp.exitX + 12;
+          p.y = wp.exitY;
+          if (wp.exitVy !== undefined) {
+            p.vy = wp.exitVy;
+            p.grounded = false;
+          } else {
+            p.vy = Math.max(p.vy, 0);
+            p.grounded = wp.exitY <= 1;
+          }
+          p.trail = [];
+          this.cameraX = p.x - this.getPlayerLeadOffset();
+          this.shakeTimer = 0.14;
+          this.shakeIntensity = 4;
+          this.audio.playTeleportPortal();
+          this.particles.emitShockwave(wp.exitX + 20, wp.exitY + 24, col, 52);
+          break;
+        }
+      }
     }
 
     // 4. Obstacle collision & interaction pass
@@ -1829,6 +1991,7 @@ export class PulseVectorGame {
       if (!cp.activated && !cp.isDebug && p.x >= cp.x && p.x <= cp.x + 120) {
         cp.activated = true;
         cp.savedFuel = this.hasFuelSystem() ? this.fuel : undefined;
+        cp.savedSpeedMultiplier = this.speedMultiplier;
         if (!hasDebugCp) {
           this.activeCheckpointIndex = cp.index;
         }
@@ -2415,6 +2578,31 @@ export class PulseVectorGame {
           this.audio.playPadBoost();
           this.particles.emitShockwave(obs.x + obs.w * 0.5, obs.y + 10, '#c8ff2e', 38);
         }
+      } else if (obs.type === 'speed_fast' || obs.type === 'speed_slow' || obs.type === 'speed_normal') {
+        // Touching / jumping onto a speed orb immediately shifts horizontal runner velocity
+        const cx = obs.x + obs.w * 0.5;
+        const cy = obs.y + obs.h * 0.5;
+        const pcx = p.x + p.size * 0.5;
+        const pcy = p.y + p.size * 0.5;
+        const distSq = (cx - pcx) ** 2 + (cy - pcy) ** 2;
+        const hitRadius = obs.w * 0.5 + p.size * 0.5 + 4;
+        if (!obs.triggered && distSq <= hitRadius * hitRadius) {
+          obs.triggered = true;
+          if (obs.type === 'speed_fast') {
+            this.speedMultiplier = SPEED_FAST_MULT;
+            this.audio.playSpeedShift('fast');
+            this.particles.emitShockwave(cx, cy, '#ffbe0b', 46);
+          } else if (obs.type === 'speed_slow') {
+            this.speedMultiplier = SPEED_SLOW_MULT;
+            this.audio.playSpeedShift('slow');
+            this.particles.emitShockwave(cx, cy, '#38e8ff', 46);
+          } else {
+            this.speedMultiplier = 1.0;
+            this.audio.playSpeedShift('normal');
+            this.particles.emitShockwave(cx, cy, '#00f5a0', 42);
+          }
+          this.updateFuelHud();
+        }
       } else if (obs.type === 'orb') {
         // Generous circular overlap for mid-air jump orb
         const cx = obs.x + obs.w * 0.5;
@@ -2690,12 +2878,18 @@ export class PulseVectorGame {
         if (!cp.isDebug) {
           cp.activated = false;
           cp.savedFuel = undefined;
+          cp.savedSpeedMultiplier = undefined;
         } else {
           cp.activated = true;
         }
       }
       for (const obs of this.level.obstacles) {
         if (obs.x >= this.rewindTargetX - 40) obs.triggered = false;
+      }
+      if (this.level.warpPortals) {
+        for (const wp of this.level.warpPortals) {
+          if (wp.entryX >= this.rewindTargetX - 40) wp.triggered = false;
+        }
       }
       if (this.level.fuelCells) {
         for (const cell of this.level.fuelCells) {
@@ -2711,6 +2905,8 @@ export class PulseVectorGame {
         }
       }
       this.fuel = debugIdx >= 0 ? this.getCheckpointSavedFuel(debugIdx) : 1.0;
+      this.speedMultiplier =
+        debugIdx >= 0 ? (this.level.checkpoints[debugIdx]?.savedSpeedMultiplier ?? 1.0) : 1.0;
       this.lowFuelWarned = this.fuel <= 0.22;
       this.pendingFullReset = false;
       this.renderLifePips();
@@ -2727,6 +2923,11 @@ export class PulseVectorGame {
       for (const obs of this.level.obstacles) {
         if (obs.x >= this.rewindTargetX - 40) obs.triggered = false;
       }
+      if (this.level.warpPortals) {
+        for (const wp of this.level.warpPortals) {
+          if (wp.entryX >= this.rewindTargetX - 40) wp.triggered = false;
+        }
+      }
       if (this.level.fuelCells) {
         for (const cell of this.level.fuelCells) {
           if (cell.x >= this.rewindTargetX - 20) cell.collected = false;
@@ -2740,6 +2941,10 @@ export class PulseVectorGame {
       this.fuel =
         this.activeCheckpointIndex >= 0
           ? this.getCheckpointSavedFuel(this.activeCheckpointIndex)
+          : 1.0;
+      this.speedMultiplier =
+        this.activeCheckpointIndex >= 0
+          ? (this.level.checkpoints[this.activeCheckpointIndex]?.savedSpeedMultiplier ?? 1.0)
           : 1.0;
       this.lowFuelWarned = this.fuel <= 0.22;
       const cpLabel =
@@ -2821,10 +3026,11 @@ export class PulseVectorGame {
           ? this.rewindPhase
           : 'none',
       holdRemaining: this.rewindPhase === 'hold' ? Math.max(0, this.holdTimer / CHECKPOINT_HOLD_SECONDS) : 0,
-      finishProgress: this.screen === 'finishing' ? Math.min(1, this.finishTimer / FINISH_ANIM_SECONDS) : 0,
+      finishProgress: this.screen === 'finishing' ? Math.min(1, this.finishTimer / this.getFinishAnimSeconds()) : 0,
       cameraTiltRad: this.cameraTiltRad,
       empActive: this.screen === 'playing' && Boolean(this.getActiveNoBoosterZoneAtX(this.player.x)),
       introProgress: this.screen === 'intro' ? Math.min(1, this.introTimer / SUPERNOVA_INTRO_SECONDS) : -1,
+      speedMultiplier: this.speedMultiplier,
     });
   }
 
@@ -2925,6 +3131,7 @@ export class PulseVectorGame {
           vy: Math.round(this.player.vy),
           grounded: this.player.grounded,
           alive: this.player.alive,
+          speedMultiplier: Number(this.speedMultiplier.toFixed(2)),
           thrusterActive: this.player.thrusterActive,
           gravityDirection: this.player.gravityDirection,
           flipSpinDeg: Math.round((this.player.flipSpinAngle * 180) / Math.PI),

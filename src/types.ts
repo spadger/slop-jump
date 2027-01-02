@@ -12,7 +12,8 @@ export type WorldTheme =
   | 'triad-overdrive'
   | 'stellar-pull'
   | 'orb-matrix'
-  | 'event-horizon';
+  | 'event-horizon'
+  | 'rift-velocity';
 
 export type MusicTrackId =
   | 'neon-circuit'
@@ -24,13 +25,17 @@ export type MusicTrackId =
   | 'triad-overdrive'
   | 'stellar-pull'
   | 'orb-matrix'
-  | 'event-horizon';
+  | 'event-horizon'
+  | 'rift-velocity';
 
 export type ObstacleType =
   | 'spike'
   | 'block'
   | 'pad'
   | 'orb'
+  | 'speed_fast'
+  | 'speed_slow'
+  | 'speed_normal'
   | 'saw'
   | 'ceiling_spike'
   | 'stalagmite'
@@ -131,8 +136,32 @@ export interface Checkpoint {
   spawnGravityDirection?: 1 | -1;
   /** Fuel tank fraction (0..1) captured when the player reached this checkpoint */
   savedFuel?: number;
+  /** Runner speed multiplier (e.g. 0.68, 1.0, 1.45) captured when the player reached this checkpoint */
+  savedSpeedMultiplier?: number;
   /** True for playtest debug checkpoints placed via key `1` */
   isDebug?: boolean;
+}
+
+export interface WarpPortal {
+  id: number;
+  /** Entry portal world X centre (px) */
+  entryX: number;
+  /** Entry portal bottom world Y (px above ground) */
+  entryY: number;
+  /** Entry portal vertical opening height (px) */
+  entryH: number;
+  /** Exit portal world X centre (px) */
+  exitX: number;
+  /** Exit portal bottom world Y (px above ground) */
+  exitY: number;
+  /** Optional vertical velocity assigned on exit (px/s) */
+  exitVy?: number;
+  /** Accent colour shared by the linked entry & exit rings */
+  color?: string;
+  /** Optional short label rendered above the entry portal */
+  label?: string;
+  /** Runtime flag so each portal fires once per forward pass */
+  triggered?: boolean;
 }
 
 export interface RouteMarker {
@@ -298,6 +327,10 @@ export interface LevelDefinition {
   cameraTiltZones?: CameraTiltZone[];
   /** Optional collectible star shards (collect 3 to earn an extra life) */
   lifeShards?: LifeShard[];
+  /** Optional paired teleport wormhole portals that warp the player past impassable barriers */
+  warpPortals?: WarpPortal[];
+  /** Optional custom finish spectacle duration in seconds (default 2.35 s; Level 11 uses 8.0 s) */
+  finishAnimSeconds?: number;
   bpm: number;
   /** Horizontal scroll speed in px/sec */
   speed: number;

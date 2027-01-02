@@ -11,6 +11,7 @@ import type {
   Obstacle,
   PlayerState,
   RouteMarker,
+  WarpPortal,
   WorldTheme,
   ZoneTheme,
 } from './types';
@@ -40,6 +41,8 @@ export interface RenderFrameInput {
   empActive?: boolean;
   /** -1 when inactive; 0..1 during Level 10's 5-second supernova-to-black-hole opening cinematic */
   introProgress?: number;
+  /** Active runner speed multiplier (0.68 slow, 1.0 normal, 1.45 fast) */
+  speedMultiplier?: number;
 }
 
 export class GameRenderer {
@@ -128,6 +131,7 @@ export class GameRenderer {
     const isTriad = worldTheme === 'triad-overdrive';
     const isOrbMatrix = worldTheme === 'orb-matrix';
     const isEventHorizon = worldTheme === 'event-horizon';
+    const isRiftVelocity = worldTheme === 'rift-velocity';
     const introProgress = frame.introProgress ?? -1;
     const isIntro = introProgress >= 0 && introProgress < 1;
     const activeModeSeg = (() => {
@@ -171,14 +175,21 @@ export class GameRenderer {
     const ceilingHeightPx = frame.level.flightConfig?.ceilingHeightPx;
     const playerScreenX = frame.player.x - frame.cameraX;
     const bhScreenX = Math.max(28, Math.min(92, playerScreenX * 0.32));
-    const bhScreenY = groundY - (ceilingHeightPx ?? 420) * 0.5;
+    const bhScreenY = isRiftVelocity
+      ? Math.max(135, groundY - 145)
+      : groundY - (ceilingHeightPx ?? 420) * 0.5;
+    const hasChasingBlackHole =
+      (isEventHorizon && !isIntro) || (isRiftVelocity && frame.finishProgress === 0);
 
-    // Count blocks actively being devoured by the black hole for a live hunger flare on its photon ring
+    // Count obstacles actively being devoured by the black hole for a live hunger flare on its photon ring
     let bhFeedingPulse = 0;
-    if (isEventHorizon && !isIntro && frame.rewindMode === 'none') {
+    if (hasChasingBlackHole && frame.rewindMode === 'none') {
       const eatDist = Math.max(95, playerScreenX - bhScreenX + 18);
       for (const obs of frame.level.obstacles) {
-        if (obs.type !== 'block') continue;
+        const edible = isRiftVelocity
+          ? obs.type === 'block' || obs.type === 'spike' || obs.type === 'ceiling_spike' || obs.type === 'saw'
+          : obs.type === 'block';
+        if (!edible) continue;
         if (obs.x + obs.w < frame.player.x - 4 - eatDist - 40) continue;
         if (obs.x > frame.player.x) break;
         const distBehind = frame.player.x - 4 - (obs.x + obs.w);
@@ -204,11 +215,13 @@ export class GameRenderer {
       this.drawStarCoronaSky(ctx, width, height, groundY, frame);
     } else if (isEventHorizon) {
       this.drawEventHorizonSky(ctx, width, height, groundY, frame, isIntro);
+    } else if (isRiftVelocity) {
+      this.drawDeepSpaceSky(ctx, width, height, groundY, frame);
     } else {
       this.drawSky(ctx, width, height, groundY, frame);
     }
 
-    // 2. Parallax skyline / forge megastructures / glacial spires / floating prism monoliths / flux coils / Dyson star-ring / event-horizon debris
+    // 2. Parallax skyline / forge megastructures / glacial spires / floating prism monoliths / flux coils / Dyson star-ring / event-horizon debris / deep-space asteroids
     if (isSolarForge) {
       this.drawSolarForgeSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else if (isCryoSpire) {
@@ -221,6 +234,8 @@ export class GameRenderer {
       this.drawStarCoronaSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
     } else if (isEventHorizon) {
       this.drawEventHorizonSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse, frame.time);
+    } else if (isRiftVelocity) {
+      this.drawDeepSpaceAsteroids(ctx, width, groundY, frame.cameraX, frame.zone, frame.time);
     } else {
       this.drawParallaxSkyline(ctx, width, groundY, frame.cameraX, frame.zone, frame.beatPulse);
     }
@@ -334,16 +349,16 @@ export class GameRenderer {
       frame.beatPulse,
       worldTheme,
       ceilingHeightPx,
-      isEventHorizon && !isIntro && frame.rewindMode === 'none'
-        ? { playerX: frame.player.x, bhScreenX, bhScreenY }
+      hasChasingBlackHole && frame.rewindMode === 'none'
+        ? { playerX: frame.player.x, bhScreenX, bhScreenY, eatAllObstacles: isRiftVelocity }
         : undefined,
     );
-    if (isEventHorizon && !isIntro) {
+    if (hasChasingBlackHole) {
       this.drawChasingBlackHole(
         ctx,
         bhScreenX,
         bhScreenY,
-        Math.min(width, height) * 0.088,
+        Math.min(width, height) * (isRiftVelocity ? 0.098 : 0.088),
         frame.time,
         frame.beatPulse,
         bhFeedingPulse,
@@ -356,9 +371,12 @@ export class GameRenderer {
     if (frame.level.lifeShards && frame.level.lifeShards.length > 0) {
       this.drawLifeShards(ctx, frame.level.lifeShards, frame.cameraX, groundY, frame.cameraYOffset, frame.time, frame.beatPulse);
     }
+    if (frame.level.warpPortals && frame.level.warpPortals.length > 0) {
+      this.drawWarpPortals(ctx, frame.level.warpPortals, frame.cameraX, groundY, frame.cameraYOffset, frame.time);
+    }
 
     // 5. Particles (+ dramatic 3-act Finish Portal warp spectacle when finishing!)
-    if (frame.finishProgress > 0) {
+    if (frame.finishProgress > 0 && !isRiftVelocity) {
       this.drawPortalCelebration(
         ctx,
         frame.level.lengthPx,
@@ -374,7 +392,7 @@ export class GameRenderer {
     frame.particles.render(ctx, frame.cameraX, groundY, frame.cameraYOffset);
 
     // 6. Player cube / thruster pod / polarity core + neon trail (or rewind ghost / ready-hold ring)
-    if (frame.player.alive || frame.rewindMode === 'rewinding') {
+    if ((frame.player.alive || frame.rewindMode === 'rewinding') && !(isRiftVelocity && frame.finishProgress > 0)) {
       this.drawPlayer(
         ctx,
         frame.player,
@@ -424,6 +442,25 @@ export class GameRenderer {
         frame.time,
         frame.zone,
       );
+    }
+
+    // 5c. Level 11 8-second Black Hole Escape Finale (pulling us in -> overdrive -> through portal -> portal closes behind us)
+    if (isRiftVelocity && frame.finishProgress > 0) {
+      this.drawBlackHoleEscapeFinale(
+        ctx,
+        width,
+        height,
+        groundY,
+        frame.finishProgress,
+        frame.time,
+        frame.zone,
+      );
+    }
+
+    // 5d. Subtle kinetic speed-lines overlay for FAST (1.45x) / SLOW (0.68x) speed orb modes
+    const speedMult = frame.speedMultiplier ?? 1;
+    if (Math.abs(speedMult - 1) > 0.05 && frame.finishProgress === 0 && frame.isPlaying) {
+      this.drawSpeedOverlay(ctx, width, height, speedMult, frame.time);
     }
 
     // 6a. Cockpit artificial-horizon pitch ticks when camera is rocking in a Gravity Tide zone
@@ -3265,7 +3302,7 @@ export class GameRenderer {
     beatPulse: number,
     worldTheme: WorldTheme = 'neon-circuit',
     ceilingHeightPx?: number,
-    blackHoleEat?: { playerX: number; bhScreenX: number; bhScreenY: number },
+    blackHoleEat?: { playerX: number; bhScreenX: number; bhScreenY: number; eatAllObstacles?: boolean },
   ): void {
     const viewLeft = cameraX - 100;
     const viewRight = cameraX + this.width + 100;
@@ -3283,6 +3320,43 @@ export class GameRenderer {
       const bottomY = groundY - (obs.y - cameraYOffset);
       const topY = bottomY - obs.h;
 
+      if (
+        blackHoleEat &&
+        obs.x + obs.w < blackHoleEat.playerX - 4 &&
+        (obs.type === 'block' ||
+          (blackHoleEat.eatAllObstacles &&
+            (obs.type === 'spike' || obs.type === 'ceiling_spike' || obs.type === 'saw')))
+      ) {
+        const eatDist = Math.max(95, (blackHoleEat.playerX - cameraX) - blackHoleEat.bhScreenX + 18);
+        const distBehind = blackHoleEat.playerX - 4 - (obs.x + obs.w);
+        const p = Math.min(1, Math.max(0, distBehind / eatDist));
+        if (p < 1) {
+          const shape =
+            obs.type === 'saw' ? 'saw' : obs.type === 'spike' || obs.type === 'ceiling_spike' ? 'spike' : 'block';
+          const rects =
+            obs.type === 'block' && obs.flightMotion
+              ? getFlightSolidRects(obs, time, ceilingHeightPx ?? obs.h)
+              : [{ x: obs.x, y: obs.y, w: obs.w, h: obs.h }];
+          for (let ri = 0; ri < rects.length; ri++) {
+            this.drawBlockBeingEatenByBlackHole(
+              ctx,
+              rects[ri],
+              cameraX,
+              groundY,
+              cameraYOffset,
+              blackHoleEat.bhScreenX,
+              blackHoleEat.bhScreenY,
+              p,
+              obs.id * 7 + ri,
+              time,
+              zone,
+              shape,
+            );
+          }
+        }
+        continue;
+      }
+
       switch (obs.type) {
         case 'spike':
           this.drawSpike(ctx, sx, topY, obs.w, obs.h, false, beatPulse, isSolarForge);
@@ -3297,32 +3371,6 @@ export class GameRenderer {
           this.drawIceSpire(ctx, sx, topY, obs.w, obs.h, true, zone, beatPulse, isVoidPrism);
           break;
         case 'block':
-          if (blackHoleEat && obs.x + obs.w < blackHoleEat.playerX - 4) {
-            const eatDist = Math.max(95, (blackHoleEat.playerX - cameraX) - blackHoleEat.bhScreenX + 18);
-            const distBehind = blackHoleEat.playerX - 4 - (obs.x + obs.w);
-            const p = Math.min(1, Math.max(0, distBehind / eatDist));
-            if (p < 1) {
-              const rects = obs.flightMotion
-                ? getFlightSolidRects(obs, time, ceilingHeightPx ?? obs.h)
-                : [{ x: obs.x, y: obs.y, w: obs.w, h: obs.h }];
-              for (let ri = 0; ri < rects.length; ri++) {
-                this.drawBlockBeingEatenByBlackHole(
-                  ctx,
-                  rects[ri],
-                  cameraX,
-                  groundY,
-                  cameraYOffset,
-                  blackHoleEat.bhScreenX,
-                  blackHoleEat.bhScreenY,
-                  p,
-                  obs.id * 7 + ri,
-                  time,
-                  zone,
-                );
-              }
-            }
-            break;
-          }
           if (obs.flightMotion) {
             this.drawMovingFlightObstacle(
               ctx,
@@ -3353,6 +3401,15 @@ export class GameRenderer {
         case 'orb':
           this.drawOrb(ctx, sx + obs.w * 0.5, topY + obs.h * 0.5, obs.w * 0.5, time, Boolean(obs.triggered));
           break;
+        case 'speed_fast':
+          this.drawSpeedOrb(ctx, sx + obs.w * 0.5, topY + obs.h * 0.5, obs.w * 0.5, 'fast', time, Boolean(obs.triggered));
+          break;
+        case 'speed_slow':
+          this.drawSpeedOrb(ctx, sx + obs.w * 0.5, topY + obs.h * 0.5, obs.w * 0.5, 'slow', time, Boolean(obs.triggered));
+          break;
+        case 'speed_normal':
+          this.drawSpeedOrb(ctx, sx + obs.w * 0.5, topY + obs.h * 0.5, obs.w * 0.5, 'normal', time, Boolean(obs.triggered));
+          break;
         case 'saw':
           this.drawSaw(ctx, sx + obs.w * 0.5, topY + obs.h * 0.5, obs.w * 0.5, time);
           break;
@@ -3377,6 +3434,7 @@ export class GameRenderer {
     seed: number,
     time: number,
     zone: ZoneTheme,
+    shape: 'block' | 'spike' | 'saw' = 'block',
   ): void {
     const origCx = r.x - cameraX + r.w * 0.5;
     const origCy = groundY - (r.y - cameraYOffset) - r.h * 0.5;
@@ -3446,10 +3504,148 @@ export class GameRenderer {
     ctx.globalAlpha = Math.max(0.25, 1 - p * 0.62);
 
     ctx.beginPath();
-    ctx.roundRect(-bw * 0.5, -bh * 0.5, bw, bh, 4);
+    if (shape === 'spike') {
+      ctx.moveTo(0, -bh * 0.5);
+      ctx.lineTo(bw * 0.5, bh * 0.5);
+      ctx.lineTo(-bw * 0.5, bh * 0.5);
+      ctx.closePath();
+    } else if (shape === 'saw') {
+      ctx.arc(0, 0, bw * 0.45, 0, Math.PI * 2);
+    } else {
+      ctx.roundRect(-bw * 0.5, -bh * 0.5, bw, bh, 4);
+    }
     ctx.fill();
     ctx.stroke();
 
+    ctx.restore();
+  }
+
+  /**
+   * Level 11 Deep Space background: pitch-black cosmos filled with multi-layer twinkling stars,
+   * glowing violet/cyan nebula clouds, a distant ringed planet, and faint wormhole star-streaks!
+   */
+  private drawDeepSpaceSky(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    groundY: number,
+    frame: RenderFrameInput,
+  ): void {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#010207');
+    grad.addColorStop(0.55, '#040614');
+    grad.addColorStop(1, '#090c22');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // 1. Soft drifting deep-space nebula clouds (violet, teal, and subtle magenta)
+    const nebScroll = frame.cameraX * 0.018;
+    const nebulae = [
+      { ox: 0.28, oy: 0.26, r: 290, col: 'rgba(139, 92, 246, 0.13)' },
+      { ox: 0.68, oy: 0.34, r: 340, col: 'rgba(0, 240, 255, 0.10)' },
+      { ox: 0.92, oy: 0.22, r: 260, col: 'rgba(255, 45, 120, 0.09)' },
+    ];
+    for (const neb of nebulae) {
+      const nx = (((neb.ox * w - nebScroll) % (w + 480)) + (w + 480)) % (w + 480) - 240;
+      const ny = neb.oy * groundY;
+      const ng = ctx.createRadialGradient(nx, ny, 12, nx, ny, neb.r);
+      ng.addColorStop(0, neb.col);
+      ng.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = ng;
+      ctx.fillRect(nx - neb.r, ny - neb.r, neb.r * 2, neb.r * 2);
+    }
+
+    // 2. Distant ringed exoplanet slowly drifting in the far right cosmos
+    const planetX = (((w * 0.82 - frame.cameraX * 0.008) % (w + 300)) + (w + 300)) % (w + 300) - 120;
+    const planetY = Math.max(96, groundY * 0.3);
+    ctx.save();
+    ctx.translate(planetX, planetY);
+    const pGrad = ctx.createRadialGradient(-12, -10, 4, 0, 0, 38);
+    pGrad.addColorStop(0, '#38bdf8');
+    pGrad.addColorStop(0.6, '#1e1b4b');
+    pGrad.addColorStop(1, '#050614');
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.rotate(-0.28);
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.38)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 68, 13, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Rich 3-layer parallax starfield (130 crisp twinkling stars across the entire void!)
+    for (let i = 0; i < 130; i++) {
+      const layer = i % 3;
+      const parallax = layer === 0 ? 0.015 : layer === 1 ? 0.045 : 0.1;
+      const seedX = ((i * 397.13) % 1000) / 1000;
+      const seedY = ((i * 211.79) % 1000) / 1000;
+      const sx = (((seedX * (w + 200) - frame.cameraX * parallax) % (w + 200)) + (w + 200)) % (w + 200) - 100;
+      const sy = 14 + seedY * (groundY - 26);
+      const twinkle = 0.45 + 0.55 * Math.abs(Math.sin(frame.time * (1.2 + (i % 5) * 0.5) + i));
+      const sz = layer === 2 ? 2.4 : layer === 1 ? 1.8 : 1.2;
+      ctx.fillStyle =
+        i % 9 === 0
+          ? `rgba(56, 232, 255, ${twinkle})`
+          : i % 11 === 0
+            ? `rgba(255, 209, 102, ${twinkle})`
+            : i % 13 === 0
+              ? `rgba(216, 180, 254, ${twinkle})`
+              : `rgba(240, 246, 255, ${twinkle * 0.92})`;
+      ctx.fillRect(sx, sy, sz, sz);
+    }
+
+    // 4. Subtle cosmic horizon glow just above the space deck
+    const hGrad = ctx.createLinearGradient(0, groundY - 72, 0, groundY);
+    hGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    hGrad.addColorStop(1, `${frame.zone.horizonGlow}28`);
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(0, groundY - 72, w, 72);
+  }
+
+  /** Sparse floating deep-space asteroid silhouettes drifting in the distant void (Level 11) */
+  private drawDeepSpaceAsteroids(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    groundY: number,
+    cameraX: number,
+    zone: ZoneTheme,
+    time: number,
+  ): void {
+    const spacing = 340;
+    const scroll = cameraX * 0.14;
+    const startIdx = Math.floor((scroll - 200) / spacing);
+    const endIdx = Math.ceil((scroll + w + 200) / spacing);
+
+    ctx.save();
+    for (let i = startIdx; i <= endIdx; i++) {
+      const h1 = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+      const h2 = Math.abs(Math.sin(i * 78.233) * 43758.5453) % 1;
+      const ax = i * spacing - scroll;
+      const ay = 100 + h1 * Math.max(80, groundY - 210) + Math.sin(time * 0.9 + i) * 7;
+      const r = 14 + h2 * 22;
+
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(time * (0.08 + h1 * 0.12) * (i % 2 === 0 ? 1 : -1));
+      ctx.fillStyle = 'rgba(13, 17, 38, 0.72)';
+      ctx.strokeStyle = `${zone.accent}44`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      const sides = 6 + (Math.abs(i) % 3);
+      for (let s = 0; s < sides; s++) {
+        const ang = (s / sides) * Math.PI * 2;
+        const rad = r * (0.76 + 0.24 * Math.sin(i * 3.1 + s * 2.7));
+        if (s === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+        else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -3992,6 +4188,592 @@ export class GameRenderer {
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Level 11 Speed Orbs: FAST (blazing amber-gold double chevron ▶▶), SLOW (ice-cyan brake chevron ◀),
+   * and NORMAL (emerald 1× reset). Clearly labelled so players read & jump onto the right orb!
+   */
+  private drawSpeedOrb(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    kind: 'fast' | 'slow' | 'normal',
+    time: number,
+    triggered: boolean,
+  ): void {
+    const col = kind === 'fast' ? '#ff9f1c' : kind === 'slow' ? '#38e8ff' : '#00f5a0';
+    const core = kind === 'fast' ? '#fff3b0' : kind === 'slow' ? '#d8f8ff' : '#d8ffef';
+    const spinSpeed = kind === 'fast' ? 6.4 : kind === 'slow' ? -1.8 : 3.2;
+    const pulse = 1 + Math.sin(time * (kind === 'fast' ? 11 : 5)) * 0.08;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalAlpha = triggered ? 0.3 : 1;
+
+    // Soft outer energy halo
+    const halo = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, r * 1.65);
+    halo.addColorStop(0, kind === 'fast' ? 'rgba(255, 159, 28, 0.36)' : kind === 'slow' ? 'rgba(56, 232, 255, 0.34)' : 'rgba(0, 245, 160, 0.3)');
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.65, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating segmented outer ring
+    ctx.save();
+    ctx.rotate(time * spinSpeed);
+    ctx.strokeStyle = col;
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = 3.2;
+    ctx.setLineDash(kind === 'fast' ? [12, 5] : [7, 7]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Dark interior disc for razor-sharp icon contrast
+    ctx.fillStyle = 'rgba(8, 12, 28, 0.86)';
+    ctx.strokeStyle = core;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Distinct centre symbol: ▶▶ (FAST), ◀ (SLOW), 1× (NORMAL)
+    ctx.fillStyle = core;
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 8;
+    if (kind === 'fast') {
+      for (const ox of [-5.5, 3.5]) {
+        ctx.beginPath();
+        ctx.moveTo(ox - 4, -6.5);
+        ctx.lineTo(ox + 4.5, 0);
+        ctx.lineTo(ox - 4, 6.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (kind === 'slow') {
+      // Crisp left-pointing brake chevron + vertical bar
+      ctx.beginPath();
+      ctx.moveTo(6.5, -6.5);
+      ctx.lineTo(-3.5, 0);
+      ctx.lineTo(6.5, 6.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(-7.5, -6.5, 2.8, 13);
+    } else {
+      ctx.font = '800 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('1×', 0, 0.5);
+    }
+
+    // Crisp micro-tag just above the orb so the player instantly reads FAST / SLOW
+    ctx.shadowBlur = 6;
+    ctx.font = '800 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = col;
+    ctx.fillText(kind === 'fast' ? 'FAST' : kind === 'slow' ? 'SLOW' : '1×', 0, -r - 4);
+
+    ctx.restore();
+  }
+
+  /** Kinetic speed lines when running FAST (1.45×) or cool time-dilation tint when SLOW (0.68×) */
+  private drawSpeedOverlay(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    speedMult: number,
+    time: number,
+  ): void {
+    ctx.save();
+    if (speedMult > 1.05) {
+      // Blazing golden horizontal speed-streaks along viewport edges
+      ctx.strokeStyle = 'rgba(255, 190, 59, 0.28)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 14; i++) {
+        const yBand = i < 7 ? 78 + i * 26 : height - 42 - (i - 7) * 26;
+        const speed = 920 + (i % 4) * 260;
+        const len = 70 + (i % 3) * 45;
+        const x = width - (((time * speed + i * 213) % (width + len + 80)) - 40);
+        ctx.beginPath();
+        ctx.moveTo(x, yBand);
+        ctx.lineTo(x + len, yBand);
+        ctx.stroke();
+      }
+    } else if (speedMult < 0.95) {
+      // Cool cyan time-dilation vignette edge glow
+      const vig = ctx.createRadialGradient(
+        width * 0.5,
+        height * 0.5,
+        Math.min(width, height) * 0.34,
+        width * 0.5,
+        height * 0.5,
+        Math.max(width, height) * 0.68,
+      );
+      vig.addColorStop(0, 'rgba(56, 232, 255, 0)');
+      vig.addColorStop(1, 'rgba(56, 232, 255, 0.14)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Level 11 Paired Teleport Wormhole Portals: renders swirling Entry & Exit rift rings
+   * linked by a luminous overhead energy tether arc so players see where each warp sends them.
+   */
+  private drawWarpPortals(
+    ctx: CanvasRenderingContext2D,
+    portals: WarpPortal[],
+    cameraX: number,
+    groundY: number,
+    cameraYOffset: number,
+    time: number,
+  ): void {
+    const viewLeft = cameraX - 180;
+    const viewRight = cameraX + this.width + 180;
+
+    for (const wp of portals) {
+      if (wp.exitX < viewLeft || wp.entryX > viewRight) continue;
+      const col = wp.color ?? '#00f0ff';
+      const ex = wp.entryX - cameraX;
+      const ey = groundY + cameraYOffset - (wp.entryY + wp.entryH * 0.5);
+      const rx = wp.exitX - cameraX;
+      const ry = groundY + cameraYOffset - (wp.exitY + 44);
+      const portalRy = Math.max(32, wp.entryH * 0.5);
+
+      ctx.save();
+
+      // 1. Subtle dashed wormhole tether arc linking Entry -> Exit above the impassable barrier
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = wp.triggered ? 0.18 : 0.38;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 8]);
+      ctx.lineDashOffset = -time * 58;
+      ctx.beginPath();
+      ctx.moveTo(ex, ey - portalRy * 0.7);
+      const arcMidX = (ex + rx) * 0.5;
+      const arcMidY = Math.min(ey, ry) - Math.min(180, 68 + (rx - ex) * 0.16);
+      ctx.quadraticCurveTo(arcMidX, arcMidY, rx, ry - 36);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 2. Entry Portal Ring (blazing inward-swirling vertical rift)
+      this.drawSingleWarpRing(ctx, ex, ey, 20, portalRy, col, time, true, Boolean(wp.triggered), wp.label ?? 'WARP IN');
+
+      // 3. Exit Portal Ring (emerald-tinted outward rift)
+      this.drawSingleWarpRing(ctx, rx, ry, 18, 42, col, time, false, Boolean(wp.triggered), 'EXIT');
+
+      ctx.restore();
+    }
+  }
+
+  private drawSingleWarpRing(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    col: string,
+    time: number,
+    isEntry: boolean,
+    triggered: boolean,
+    label: string,
+  ): void {
+    const pulse = 1 + Math.sin(time * 7 + (isEntry ? 0 : Math.PI)) * 0.06;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalAlpha = triggered ? 0.48 : 1;
+
+    // Luminous oval rift backdrop
+    const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, ry * 1.15);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.32, col);
+    grad.addColorStop(0.72, 'rgba(130, 40, 220, 0.36)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx * 1.55 * pulse, ry * 1.15 * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner dark wormhole throat
+    ctx.fillStyle = isEntry ? 'rgba(6, 10, 28, 0.85)' : 'rgba(6, 26, 36, 0.72)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx * 0.62, ry * 0.76, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Counter-rotating dashed energy rims
+    ctx.strokeStyle = '#ffffff';
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx * pulse, ry * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([10, 6]);
+    ctx.lineDashOffset = (isEntry ? -1 : 1) * time * 55;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx * 1.24 * pulse, ry * 1.08 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Label pill above portal
+    ctx.font = '800 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowBlur = 8;
+    ctx.fillText(label, 0, -ry - 8);
+
+    ctx.restore();
+  }
+
+  /**
+   * Level 11 8.0-second Black Hole Escape Finale:
+   * - Act 1 (0.00..0.31 / 0.0..2.5s): Colossal black hole erupts behind us on the left and pulls our struggling cube backward!
+   * - Act 2 (0.31..0.65 / 2.5..5.2s): Cube ignites cyan-emerald WARP OVERDRIVE and fights inch-by-inch rightward to the Escape Rift Portal!
+   * - Act 3 (0.65..0.825 / 5.2..6.6s): Cube breaches through the Escape Rift in a blinding flash while the black hole lunges after us!
+   * - Act 4 (0.825..1.00 / 6.6..8.0s): Safe-horizon side — the Escape Rift rapidly shrinks and snaps shut behind us, sealing out the black hole!
+   */
+  private drawBlackHoleEscapeFinale(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    groundY: number,
+    progress: number,
+    time: number,
+    zone: ZoneTheme,
+  ): void {
+    const t = Math.max(0, Math.min(1, progress));
+    const cy = Math.min(height * 0.5, groundY - 125);
+    const bhX = t < 0.65
+      ? width * (0.14 + Math.min(1, t / 0.65) * 0.14)
+      : width * (0.28 + Math.min(1, (t - 0.65) / 0.175) * 0.24);
+    const portalX = width * 0.80;
+
+    ctx.save();
+
+    if (t < 0.72) {
+      // ==================== ACTS 1–3a: SINGULARITY SIDE (PULLING US IN -> OVERDRIVE -> BREACH) ====================
+      const darkAlpha = Math.min(0.88, 0.45 + t * 0.7);
+      const bg = ctx.createLinearGradient(0, 0, width, 0);
+      bg.addColorStop(0, `rgba(4, 2, 14, ${darkAlpha})`);
+      bg.addColorStop(0.55, `rgba(14, 8, 34, ${darkAlpha * 0.85})`);
+      bg.addColorStop(1, `rgba(6, 26, 44, ${darkAlpha * 0.82})`);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, width, height);
+
+      // 1. Violent leftward gravitational debris & suction streams pulling EVERYTHING toward the black hole
+      for (let i = 0; i < 42; i++) {
+        const seed = (i * 0.6180339) % 1;
+        const streamP = (time * (0.85 + seed * 0.9) + seed) % 1;
+        const startX = width * (0.35 + seed * 0.68);
+        const startY = cy + (Math.sin(i * 4.7) * height * 0.42);
+        const sx = startX + (bhX - startX) * (streamP * streamP);
+        const sy = startY + (cy - startY) * (streamP * streamP) + Math.sin(streamP * Math.PI) * (i % 2 === 0 ? 22 : -22);
+        const len = 18 + streamP * 55;
+        ctx.strokeStyle = i % 3 === 0 ? 'rgba(255, 190, 11, 0.65)' : 'rgba(192, 132, 252, 0.58)';
+        ctx.lineWidth = 1.4 + (i % 3) * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + len * 0.7, sy + (startY - cy) * 0.04);
+        ctx.stroke();
+      }
+
+      // 2. Colossal roaring Black Hole on the left growing as it tries to swallow us
+      const bhRadius = Math.min(width, height) * (0.11 + Math.min(1, t / 0.65) * 0.085);
+      this.drawChasingBlackHole(ctx, bhX, cy, bhRadius, time * 1.45, 0.6 + Math.sin(time * 12) * 0.3, 0.85, zone);
+
+      // 3. Escape Rift Portal shimmering on the right (our salvation!)
+      const pPulse = 1 + Math.sin(time * 9) * 0.07;
+      const pRx = 34 * pPulse;
+      const pRy = Math.min(145, height * 0.24) * pPulse;
+      ctx.save();
+      ctx.translate(portalX, cy);
+      const pHalo = ctx.createRadialGradient(0, 0, 8, 0, 0, pRy * 1.75);
+      pHalo.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      pHalo.addColorStop(0.28, 'rgba(0, 245, 212, 0.68)');
+      pHalo.addColorStop(0.65, 'rgba(0, 240, 255, 0.24)');
+      pHalo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = pHalo;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pRx * 2.8, pRy * 1.65, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.shadowColor = '#00f5d4';
+      ctx.shadowBlur = 24;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pRx, pRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#00f5a0';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([14, 8]);
+      ctx.lineDashOffset = -time * 75;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pRx * 1.32, pRy * 1.14, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // 4. Our Player Cube — pulled backward in Act 1, then igniting OVERDRIVE and fighting right into the portal in Act 2-3!
+      let cubeX = width * 0.56;
+      let cubeY = cy + Math.sin(time * 9) * 8;
+      let cubeScale = 1;
+      let overdrive = 0;
+      if (t < 0.31) {
+        // Act 1: Dragged terrifyingly close to the black hole photon ring!
+        const p1 = t / 0.31;
+        const dragEase = p1 * p1 * (3 - 2 * p1);
+        cubeX = width * 0.58 - dragEase * (width * 0.58 - (bhX + bhRadius * 1.55));
+        cubeY = cy + Math.sin(time * 18) * (4 + p1 * 9);
+      } else if (t < 0.65) {
+        // Act 2: OVERDRIVE ENGAGED! Fighting hard inch-by-inch rightward toward the portal!
+        const p2 = (t - 0.31) / 0.34;
+        overdrive = Math.min(1, p2 * 2.2);
+        const startX = bhX + bhRadius * 1.55;
+        // Dramatic tug-of-war struggle wave superimposed on forward climb!
+        const struggle = Math.sin(p2 * Math.PI * 5) * 14 * (1 - p2 * 0.6);
+        cubeX = startX + (portalX - 38 - startX) * Math.pow(p2, 1.35) + struggle;
+        cubeY = cy + Math.sin(time * 14) * (7 * (1 - p2 * 0.5));
+      } else {
+        // Act 3a: Slicing straight INTO the Escape Rift!
+        const p3 = (t - 0.65) / 0.07;
+        overdrive = 1;
+        cubeX = portalX - 38 + p3 * 46;
+        cubeY = cy;
+        cubeScale = Math.max(0.05, 1 - p3 * 0.9);
+      }
+
+      // Purple tidal tendrils visibly latching onto the cube during Act 1–2!
+      if (t < 0.66) {
+        ctx.strokeStyle = 'rgba(216, 180, 254, 0.78)';
+        ctx.lineWidth = 2.4;
+        ctx.shadowColor = '#c084fc';
+        ctx.shadowBlur = 12;
+        for (let k = -1; k <= 1; k++) {
+          ctx.beginPath();
+          ctx.moveTo(cubeX - 18, cubeY + k * 12);
+          ctx.quadraticCurveTo((cubeX + bhX) * 0.5, cy + k * 34 + Math.sin(time * 12 + k) * 14, bhX + bhRadius * 0.4, cy);
+          ctx.stroke();
+        }
+      }
+
+      // Overdrive cyan-emerald plasma jet roaring out behind the cube in Act 2!
+      if (overdrive > 0.05 && cubeScale > 0.15) {
+        ctx.save();
+        ctx.translate(cubeX - 22, cubeY);
+        const jetLen = (55 + overdrive * 95) * (0.88 + Math.sin(time * 42) * 0.14);
+        const jetGrad = ctx.createLinearGradient(0, 0, -jetLen, 0);
+        jetGrad.addColorStop(0, '#ffffff');
+        jetGrad.addColorStop(0.35, '#00f5d4');
+        jetGrad.addColorStop(0.75, '#00b4d8');
+        jetGrad.addColorStop(1, 'rgba(0, 240, 255, 0)');
+        ctx.fillStyle = jetGrad;
+        ctx.shadowColor = '#00f5d4';
+        ctx.shadowBlur = 22;
+        ctx.beginPath();
+        ctx.moveTo(0, -16 * overdrive);
+        ctx.lineTo(-jetLen, 0);
+        ctx.lineTo(0, 16 * overdrive);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Draw our valiant cyber cube
+      if (cubeScale > 0.08) {
+        ctx.save();
+        ctx.translate(cubeX, cubeY);
+        ctx.scale(cubeScale, cubeScale);
+        ctx.rotate(t < 0.31 ? -0.22 : 0.18);
+        const sz = 42;
+        ctx.fillStyle = '#071326';
+        ctx.strokeStyle = overdrive > 0.2 ? '#00f5d4' : '#38e8ff';
+        ctx.lineWidth = 3.2;
+        ctx.shadowColor = overdrive > 0.2 ? '#00f5d4' : '#38e8ff';
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        ctx.roundRect(-sz * 0.5, -sz * 0.5, sz, sz, 7);
+        ctx.fill();
+        ctx.stroke();
+        // Determined glowing visor eyes
+        ctx.fillStyle = overdrive > 0.2 ? '#ffffff' : '#00f5a0';
+        ctx.fillRect(-10, -8, 7, 7);
+        ctx.fillRect(4, -8, 7, 7);
+        ctx.fillRect(-8, 6, 17, 4);
+        ctx.restore();
+      }
+    } else {
+      // ==================== ACT 3b & ACT 4 (0.72..1.00 / 5.76..8.0s): SAFE SIDE — PORTAL CLOSES BEHIND US! ====================
+      const pSafe = (t - 0.72) / 0.28; // 0 -> 1
+      const safeBg = ctx.createLinearGradient(0, 0, 0, height);
+      safeBg.addColorStop(0, '#040a1f');
+      safeBg.addColorStop(0.55, '#071e38');
+      safeBg.addColorStop(1, '#092e46');
+      ctx.fillStyle = safeBg;
+      ctx.fillRect(0, 0, width, height);
+
+      // Calm bright safe-space starfield
+      for (let i = 0; i < 65; i++) {
+        const sx = ((i * 197.3) % 1) * width;
+        const sy = ((i * 131.7) % 1) * height;
+        const tw = 0.4 + 0.6 * Math.abs(Math.sin(time * 2.2 + i));
+        ctx.fillStyle = i % 4 === 0 ? `rgba(0, 245, 212, ${tw})` : `rgba(230, 244, 255, ${tw * 0.85})`;
+        ctx.fillRect(sx, sy, i % 5 === 0 ? 2.6 : 1.6, i % 5 === 0 ? 2.6 : 1.6);
+      }
+
+      // The closing Escape Rift Portal on the left-centre (x = 34%), with the black hole's menacing purple-gold glow visible INSIDE it as it snaps shut!
+      const closeX = width * 0.34;
+      // Portal shrinks from 1.0 -> 0.0 between pSafe = 0.12 (6.0s) and pSafe = 0.56 (7.0s), then snaps shut!
+      const openFrac = pSafe < 0.12 ? 1 : Math.max(0, 1 - Math.pow((pSafe - 0.12) / 0.44, 1.55));
+
+      if (openFrac > 0.01) {
+        const rX = 40 * openFrac;
+        const rY = Math.min(155, height * 0.25) * openFrac;
+        ctx.save();
+        ctx.translate(closeX, cy);
+
+        // Glimpse of the raging black hole behind the shrinking portal throat!
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(0, 0, Math.max(2, rX), Math.max(2, rY), 0, 0, Math.PI * 2);
+        ctx.clip();
+        const insideGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, Math.max(8, rY));
+        insideGrad.addColorStop(0, '#000000');
+        insideGrad.addColorStop(0.55, '#1b0734');
+        insideGrad.addColorStop(0.82, '#ff9f1c');
+        insideGrad.addColorStop(1, '#c084fc');
+        ctx.fillStyle = insideGrad;
+        ctx.fillRect(-rX - 4, -rY - 4, rX * 2 + 8, rY * 2 + 8);
+        // Reaching purple tendrils getting cut off as the portal closes!
+        ctx.strokeStyle = 'rgba(255, 190, 11, 0.85)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(3, rX * 0.72), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // Bright contracting portal rim
+        ctx.strokeStyle = '#ffffff';
+        ctx.shadowColor = '#00f5d4';
+        ctx.shadowBlur = 24;
+        ctx.lineWidth = 4 * Math.max(0.4, openFrac);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, Math.max(2, rX), Math.max(2, rY), 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Snap-shut seal-lock shockwave ring right when openFrac hits 0 (pSafe >= 0.54)!
+      if (pSafe >= 0.52) {
+        const sealP = Math.min(1, (pSafe - 0.52) / 0.42);
+        ctx.save();
+        ctx.translate(closeX, cy);
+        ctx.strokeStyle = '#00f5a0';
+        ctx.shadowColor = '#00f5d4';
+        ctx.shadowBlur = 22;
+        ctx.globalAlpha = Math.max(0, 1 - sealP);
+        ctx.lineWidth = 4.5 * (1 - sealP * 0.7);
+        ctx.beginPath();
+        ctx.arc(0, 0, 12 + sealP * Math.min(width, height) * 0.34, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Final pinpoint spark vanishing
+        if (sealP < 0.35) {
+          const sp = 1 - sealP / 0.35;
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = sp;
+          ctx.beginPath();
+          ctx.arc(0, 0, 10 * sp, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Our escaped cube gliding proudly to rest on the right side (x = 68%)!
+      const glideEase = 1 - Math.pow(1 - Math.min(1, pSafe / 0.45), 3);
+      const safeCubeX = closeX + 35 + glideEase * (width * 0.68 - (closeX + 35));
+      const safeCubeY = cy + Math.sin(time * 4) * 6;
+      ctx.save();
+      ctx.translate(safeCubeX, safeCubeY);
+      const sz = 44;
+      ctx.fillStyle = '#071326';
+      ctx.strokeStyle = '#00f5a0';
+      ctx.lineWidth = 3.2;
+      ctx.shadowColor = '#00f5a0';
+      ctx.shadowBlur = 22;
+      ctx.beginPath();
+      ctx.roundRect(-sz * 0.5, -sz * 0.5, sz, sz, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#00f5a0';
+      ctx.fillRect(-10, -8, 7, 7);
+      ctx.fillRect(4, -8, 7, 7);
+      ctx.fillRect(-9, 6, 19, 4);
+      ctx.restore();
+
+      // Radiant RIFT SEALED · ESCAPED crest once the portal locks shut!
+      if (pSafe >= 0.58) {
+        const badgeAlpha = Math.min(1, (pSafe - 0.58) / 0.2);
+        ctx.save();
+        ctx.globalAlpha = badgeAlpha;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '800 32px "Cabinet Grotesk", sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = '#00f5a0';
+        ctx.shadowBlur = 24;
+        ctx.fillText('RIFT SEALED · ESCAPED', width * 0.5, height * 0.24);
+        ctx.font = '600 13px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = '#7affd4';
+        ctx.shadowBlur = 10;
+        ctx.fillText('BLACK HOLE CONTAINED BEHIND THE PORTAL', width * 0.5, height * 0.24 + 34);
+        ctx.restore();
+      }
+    }
+
+    // Blinding white-cyan transition flash right as we breach the portal (t = 0.65..0.77)!
+    if (t >= 0.64 && t <= 0.78) {
+      const flashP = 1 - Math.abs(t - 0.71) / 0.07;
+      ctx.fillStyle = `rgba(210, 255, 248, ${Math.max(0, Math.min(0.92, flashP * 0.95))})`;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Sleek cinema letterbox bars & bottom act caption
+    const barH = Math.round(Math.min(54, height * 0.078));
+    ctx.fillStyle = '#03040b';
+    ctx.fillRect(0, 0, width, barH);
+    ctx.fillRect(0, height - barH, width, barH);
+
+    const caption =
+      t < 0.31
+        ? 'GRAVITATIONAL PULL CRITICAL'
+        : t < 0.65
+          ? 'OVERDRIVE ENGAGED · REACH THE PORTAL'
+          : t < 0.84
+            ? 'BREACHING ESCAPE RIFT · SEALING PORTAL'
+            : 'PORTAL CLOSED · SINGULARITY ESCAPED';
+    ctx.font = '700 13px "Cabinet Grotesk", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = t >= 0.65 ? '#7affd4' : '#ffd166';
+    ctx.shadowColor = t >= 0.65 ? '#00f5a0' : '#ff9f1c';
+    ctx.shadowBlur = 10;
+    ctx.fillText(caption, width * 0.5, height - barH * 0.5);
+
     ctx.restore();
   }
 

@@ -309,6 +309,38 @@ const ORB_LEAD_4: Array<number | null> = [
   89, null, 92, 89, 91, null, 89, 84, 87, null, 89, 92, 96, null, 92, null,
 ];
 
+// ==================== LEVEL 11: RIFT VELOCITY (128 BPM G# minor Cyber-Rift) ====================
+// Progression A (Zones 0–2): G#m -> E -> B -> F#
+const RIFT_PROG_A = [
+  { root: 44, chord: [56, 59, 63, 68] }, // G#m
+  { root: 40, chord: [52, 56, 59, 64] }, // E
+  { root: 35, chord: [47, 51, 54, 59] }, // B
+  { root: 42, chord: [54, 58, 61, 66] }, // F#
+];
+
+// Progression B (Zones 3–4): C#m -> E -> G#m -> D#
+const RIFT_PROG_B = [
+  { root: 37, chord: [49, 52, 56, 61] }, // C#m
+  { root: 40, chord: [52, 56, 59, 64] }, // E
+  { root: 44, chord: [56, 59, 63, 68] }, // G#m
+  { root: 39, chord: [51, 55, 58, 63] }, // D#
+];
+
+const RIFT_ARP_ORDER = [0, 2, 1, 3, 2, 3, 1, 0, 0, 3, 2, 1, 3, 2, 0, 1];
+const RIFT_BASS_STEPS = new Set([0, 2, 3, 6, 8, 10, 12, 14]);
+const RIFT_LEAD_1: Array<number | null> = [
+  80, null, 78, null, 75, null, 78, 80, null, 83, null, 80, 78, null, 75, null,
+];
+const RIFT_LEAD_2: Array<number | null> = [
+  87, null, 83, null, 80, null, 83, null, 85, null, 83, 80, 78, null, 80, null,
+];
+const RIFT_LEAD_3: Array<number | null> = [
+  80, 83, null, 87, 85, null, 83, null, 80, null, 78, 80, 83, null, 87, null,
+];
+const RIFT_LEAD_4: Array<number | null> = [
+  92, null, 90, 87, 83, null, 87, null, 90, null, 87, 83, 85, null, 87, null,
+];
+
 // ==================== LEVEL 10: EVENT HORIZON (128 BPM C# minor Singularity Synthwave) ====================
 // Progression A (Zones 0–2): C#m -> A -> E -> B
 const HORIZON_PROG_A = [
@@ -700,7 +732,12 @@ export class CyberAudioEngine {
     const isStellar = this.musicTrack === 'stellar-pull';
     const isOrbMatrix = this.musicTrack === 'orb-matrix';
     const isHorizon = this.musicTrack === 'event-horizon';
-    const prog = isHorizon
+    const isRift = this.musicTrack === 'rift-velocity';
+    const prog = isRift
+      ? zoneIndex >= 3
+        ? RIFT_PROG_B
+        : RIFT_PROG_A
+      : isHorizon
       ? zoneIndex >= 3
         ? HORIZON_PROG_B
         : HORIZON_PROG_A
@@ -967,6 +1004,10 @@ export class CyberAudioEngine {
     }
     if (this.musicTrack === 'event-horizon') {
       this.scheduleEventHorizonStep(step, time, stepDur);
+      return;
+    }
+    if (this.musicTrack === 'rift-velocity') {
+      this.scheduleRiftVelocityStep(step, time, stepDur);
       return;
     }
 
@@ -1686,6 +1727,70 @@ export class CyberAudioEngine {
     }
   }
 
+  private scheduleRiftVelocityStep(step: number, time: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const stepInBar = step % 16;
+
+    let zoneIndex = 0;
+    for (let i = 0; i < this.zoneStartBars.length; i++) {
+      if (bar >= this.zoneStartBars[i]) zoneIndex = i;
+    }
+    zoneIndex = Math.min(4, zoneIndex);
+
+    const prog = zoneIndex >= 3 ? RIFT_PROG_B : RIFT_PROG_A;
+    const chordObj = prog[bar % prog.length];
+
+    // 1. Snappy driving kick + cyber-syncopated ghost beat in upper zones
+    if (stepInBar % 4 === 0 || (zoneIndex >= 2 && stepInBar === 14) || (zoneIndex >= 4 && stepInBar === 10 && bar % 2 === 1)) {
+      this.triggerKick(time, zoneIndex >= 3 ? 0.56 : 0.49);
+    }
+
+    // 2. Tight electro snare on beats 2 & 4
+    if (bar >= 1 && (stepInBar === 4 || stepInBar === 12)) {
+      this.triggerSnare(time, zoneIndex >= 3 ? 0.3 : 0.24);
+    }
+
+    // 3. Crisp 16th warp hi-hats
+    const accentHat = stepInBar % 4 === 2;
+    this.triggerHat(time, accentHat ? 0.13 : 0.048, accentHat ? 0.07 : 0.022);
+
+    // 4. Syncopated acid-cyber bassline
+    if (RIFT_BASS_STEPS.has(stepInBar)) {
+      const oct = stepInBar === 3 || stepInBar === 10 || stepInBar === 14 ? 12 : 0;
+      this.triggerBass(time, midiToFreq(chordObj.root + oct), stepDur * 0.88, 1250 + zoneIndex * 240);
+    }
+
+    // 5. Shimmering wormhole 16th arpeggio
+    const arpIdx = RIFT_ARP_ORDER[stepInBar];
+    this.triggerArp(time, midiToFreq(chordObj.chord[arpIdx] + (zoneIndex >= 2 ? 24 : 12)), stepDur * 0.82, 0.115);
+
+    // 6. High-velocity rift lead melody
+    if (bar >= 2) {
+      const pat =
+        zoneIndex === 0
+          ? RIFT_LEAD_1
+          : zoneIndex === 1
+            ? RIFT_LEAD_2
+            : zoneIndex === 2
+              ? RIFT_LEAD_3
+              : RIFT_LEAD_4;
+      const leadMidi = pat[stepInBar];
+      if (leadMidi !== null) {
+        this.triggerLead(time, midiToFreq(leadMidi), stepDur * 1.9, zoneIndex >= 3 ? 0.155 : 0.13);
+      }
+    }
+
+    // 7. Prismatic harmonic pad swell every 2 bars
+    if (stepInBar === 0 && bar % 2 === 0) {
+      this.triggerPadChord(
+        time,
+        [chordObj.chord[0] + 12, chordObj.chord[1] + 12, chordObj.chord[2] + 12],
+        stepDur * 18,
+        0.052,
+      );
+    }
+  }
+
   private triggerKick(time: number, volume: number): void {
     if (!this.ctx || !this.musicBus) return;
     const osc = this.ctx.createOscillator();
@@ -2158,6 +2263,203 @@ export class CyberAudioEngine {
       g.connect(sfxBus);
       o.start(ignT);
       o.stop(ignT + 0.9);
+    });
+  }
+
+  /** Crisp wormhole blink SFX when warping through a paired teleport portal */
+  playTeleportPortal(): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc1.type = 'sine';
+    osc2.type = 'triangle';
+    osc1.frequency.setValueAtTime(280, now);
+    osc1.frequency.exponentialRampToValueAtTime(1240, now + 0.09);
+    osc1.frequency.exponentialRampToValueAtTime(620, now + 0.22);
+    osc2.frequency.setValueAtTime(560, now);
+    osc2.frequency.exponentialRampToValueAtTime(1860, now + 0.14);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    osc1.connect(gain);
+    osc2.connect(gain);
+    gain.connect(sfxBus);
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.26);
+    osc2.stop(now + 0.26);
+  }
+
+  /** Distinct speed-shift SFX for FAST (rising turbo), SLOW (downward time-brake), or NORMAL orbs */
+  playSpeedShift(mode: 'fast' | 'slow' | 'normal'): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = mode === 'fast' ? 'sawtooth' : 'triangle';
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = mode === 'fast' ? 2400 : 1400;
+
+    if (mode === 'fast') {
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.18);
+    } else if (mode === 'slow') {
+      osc.frequency.setValueAtTime(760, now);
+      osc.frequency.exponentialRampToValueAtTime(220, now + 0.22);
+    } else {
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.exponentialRampToValueAtTime(660, now + 0.14);
+    }
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.2, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  /**
+   * 8.0-second Level 11 Black Hole Escape Finale soundscape:
+   * 0.0–2.5s deep singularity gravitational roar pulling backward ->
+   * 2.5–5.2s roaring overdrive climb fighting toward the Escape Rift ->
+   * 5.2–6.6s blinding rift breach flash ->
+   * 6.6–8.0s portal snapping shut behind us + triumphant safe-horizon chord.
+   */
+  playBlackHoleEscapeFinale(): void {
+    const ctx = this.ensureContext();
+    const sfxBus = this.sfxBus;
+    if (!ctx || !sfxBus) return;
+    const now = ctx.currentTime;
+
+    // Act 1 (0.0 -> 2.7 s): menacing black hole gravitational pull drone
+    const pullOsc = ctx.createOscillator();
+    const pullSub = ctx.createOscillator();
+    const pullFilter = ctx.createBiquadFilter();
+    const pullGain = ctx.createGain();
+    pullOsc.type = 'sawtooth';
+    pullSub.type = 'sine';
+    pullOsc.frequency.setValueAtTime(92, now);
+    pullOsc.frequency.exponentialRampToValueAtTime(46, now + 2.4);
+    pullSub.frequency.setValueAtTime(52, now);
+    pullSub.frequency.exponentialRampToValueAtTime(30, now + 2.4);
+    pullFilter.type = 'lowpass';
+    pullFilter.frequency.setValueAtTime(680, now);
+    pullFilter.frequency.exponentialRampToValueAtTime(210, now + 2.4);
+    pullGain.gain.setValueAtTime(0.001, now);
+    pullGain.gain.linearRampToValueAtTime(0.32, now + 0.4);
+    pullGain.gain.linearRampToValueAtTime(0.28, now + 2.3);
+    pullGain.gain.exponentialRampToValueAtTime(0.001, now + 2.8);
+    pullOsc.connect(pullFilter);
+    pullSub.connect(pullGain);
+    pullFilter.connect(pullGain);
+    pullGain.connect(sfxBus);
+    pullOsc.start(now);
+    pullSub.start(now);
+    pullOsc.stop(now + 2.85);
+    pullSub.stop(now + 2.85);
+
+    // Act 2 (2.45 -> 5.25 s): heroic overdrive engine surge fighting against the pull
+    const surgeT = now + 2.45;
+    const surgeOsc = ctx.createOscillator();
+    const surgeOsc2 = ctx.createOscillator();
+    const surgeFilter = ctx.createBiquadFilter();
+    const surgeGain = ctx.createGain();
+    surgeOsc.type = 'sawtooth';
+    surgeOsc2.type = 'triangle';
+    surgeOsc.frequency.setValueAtTime(110, surgeT);
+    surgeOsc.frequency.exponentialRampToValueAtTime(680, surgeT + 2.75);
+    surgeOsc2.frequency.setValueAtTime(165, surgeT);
+    surgeOsc2.frequency.exponentialRampToValueAtTime(1020, surgeT + 2.75);
+    surgeFilter.type = 'lowpass';
+    surgeFilter.frequency.setValueAtTime(380, surgeT);
+    surgeFilter.frequency.exponentialRampToValueAtTime(4200, surgeT + 2.75);
+    surgeGain.gain.setValueAtTime(0.001, surgeT);
+    surgeGain.gain.linearRampToValueAtTime(0.24, surgeT + 2.4);
+    surgeGain.gain.exponentialRampToValueAtTime(0.001, surgeT + 2.85);
+    surgeOsc.connect(surgeFilter);
+    surgeOsc2.connect(surgeFilter);
+    surgeFilter.connect(surgeGain);
+    surgeGain.connect(sfxBus);
+    surgeOsc.start(surgeT);
+    surgeOsc2.start(surgeT);
+    surgeOsc.stop(surgeT + 2.9);
+    surgeOsc2.stop(surgeT + 2.9);
+
+    // Act 3 (5.2 -> 6.5 s): blinding warp breach flash through the Escape Rift
+    const breachT = now + 5.2;
+    const breachSub = ctx.createOscillator();
+    const breachGain = ctx.createGain();
+    breachSub.type = 'sine';
+    breachSub.frequency.setValueAtTime(220, breachT);
+    breachSub.frequency.exponentialRampToValueAtTime(48, breachT + 0.85);
+    breachGain.gain.setValueAtTime(0.001, breachT);
+    breachGain.gain.linearRampToValueAtTime(0.42, breachT + 0.03);
+    breachGain.gain.exponentialRampToValueAtTime(0.001, breachT + 0.95);
+    breachSub.connect(breachGain);
+    breachGain.connect(sfxBus);
+    breachSub.start(breachT);
+    breachSub.stop(breachT + 0.98);
+
+    if (this.noiseBuffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const nf = ctx.createBiquadFilter();
+      nf.type = 'bandpass';
+      nf.frequency.setValueAtTime(2400, breachT);
+      nf.frequency.exponentialRampToValueAtTime(320, breachT + 1.15);
+      nf.Q.value = 1.1;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.001, breachT);
+      ng.gain.linearRampToValueAtTime(0.28, breachT + 0.04);
+      ng.gain.exponentialRampToValueAtTime(0.001, breachT + 1.2);
+      n.connect(nf);
+      nf.connect(ng);
+      ng.connect(sfxBus);
+      n.start(breachT);
+      n.stop(breachT + 1.25);
+    }
+
+    // Act 4 (6.55 -> 7.95 s): portal snapping shut behind us + radiant B-major victory chord
+    const shutT = now + 6.55;
+    const shutOsc = ctx.createOscillator();
+    const shutGain = ctx.createGain();
+    shutOsc.type = 'triangle';
+    shutOsc.frequency.setValueAtTime(1180, shutT);
+    shutOsc.frequency.exponentialRampToValueAtTime(140, shutT + 0.34);
+    shutGain.gain.setValueAtTime(0.001, shutT);
+    shutGain.gain.linearRampToValueAtTime(0.3, shutT + 0.02);
+    shutGain.gain.exponentialRampToValueAtTime(0.001, shutT + 0.38);
+    shutOsc.connect(shutGain);
+    shutGain.connect(sfxBus);
+    shutOsc.start(shutT);
+    shutOsc.stop(shutT + 0.4);
+
+    // Triumphant safe-horizon harmonic lock chord (B major 9)
+    const chordT = now + 6.72;
+    [59, 63, 66, 71, 73].forEach((m, idx) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(midiToFreq(m), chordT + idx * 0.045);
+      g.gain.setValueAtTime(0.001, chordT + idx * 0.045);
+      g.gain.linearRampToValueAtTime(0.11, chordT + idx * 0.045 + 0.12);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 7.98);
+      o.connect(g);
+      g.connect(sfxBus);
+      o.start(chordT + idx * 0.045);
+      o.stop(now + 8.0);
     });
   }
 

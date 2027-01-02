@@ -1,4 +1,4 @@
-import type { Checkpoint, Obstacle, RouteMarker } from '../types';
+import type { Checkpoint, Obstacle, ObstacleType, RouteMarker } from '../types';
 
 export const TILE = 44;
 export const DEFAULT_MAX_LIVES = 6;
@@ -545,6 +545,19 @@ export class LevelBuilder {
       spawnY: cpSpawnY,
     });
 
+    return this;
+  }
+
+  /** Place any obstacle directly using exact pixel coordinates */
+  raw(type: ObstacleType, x: number, y: number, w: number, h: number): this {
+    this.obstacles.push({
+      id: this.nextId++,
+      type,
+      x: Math.round(x),
+      y: Math.round(y),
+      w: Math.round(w),
+      h: Math.round(h),
+    });
     return this;
   }
 
